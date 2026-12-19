@@ -41,6 +41,18 @@ public final class LedgerRepository {
             d.setTransactionSuccessful();return id;
         }finally{d.endTransaction();}
     }
+    public void deleteEntry(long entryId){
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            Cursor c=d.rawQuery("SELECT kind FROM journal_entries WHERE id=?",new String[]{String.valueOf(entryId)});
+            if(!c.moveToFirst()){c.close();throw new IllegalArgumentException("تراکنش پیدا نشد");}
+            String kind=c.getString(0);c.close();
+            if(!"INCOME".equals(kind)&&!"EXPENSE".equals(kind)&&!"TRANSFER".equals(kind))throw new IllegalArgumentException("این سند قابل حذف از این بخش نیست");
+            int rows=d.delete("journal_entries","id=?",new String[]{String.valueOf(entryId)});
+            if(rows!=1)throw new IllegalStateException("حذف تراکنش انجام نشد");
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
     private void line(SQLiteDatabase d,long entry,long account,long debit,long credit){ContentValues v=new ContentValues();v.put("entry_id",entry);v.put("account_id",account);v.put("debit",debit);v.put("credit",credit);d.insertOrThrow("journal_lines",null,v);}
     private String scalar(SQLiteDatabase d,String sql,long id){Cursor c=d.rawQuery(sql,new String[]{String.valueOf(id)});String s=c.moveToFirst()?c.getString(0):null;c.close();return s;}
     public long balance(long accountId){
