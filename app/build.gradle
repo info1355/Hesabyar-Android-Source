@@ -7,11 +7,15 @@ android {
         applicationId 'com.info1355.hesabyar'
         minSdk 23
         targetSdk 35
-        versionCode 3
-        versionName '2.0.1'
+        versionCode 4
+        versionName '2.1.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'com.alphacephei:vosk-android:0.3.47'
 }
