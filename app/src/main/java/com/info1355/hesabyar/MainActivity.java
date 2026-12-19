@@ -78,7 +78,25 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
     private void fillAccounts(Spinner s,String type){ArrayList<String> names=new ArrayList<>();Cursor c=repo.read().rawQuery("SELECT name FROM accounts WHERE active=1 AND type=? ORDER BY id",new String[]{type});while(c.moveToNext())names.add(c.getString(0));c.close();s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names));}
     private long selectedId(Spinner s,String type){Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=? ORDER BY id LIMIT 1 OFFSET "+s.getSelectedItemPosition(),new String[]{type});long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;}
-    private long parseDigits(String s){StringBuilder b=new StringBuilder();for(char ch:s.toCharArray()){if(ch>='۰'&&ch<='۹')b.append((char)('0'+ch-'۰'));else if(ch>='٠'&&ch<='٩')b.append((char)('0'+ch-'٠'));else if(Character.isDigit(ch))b.append(ch);}if(b.length()==0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");long n=Long.parseLong(b.toString());if(n<=0)throw new IllegalArgumentException("مبلغ نامعتبر است");return n;}
+    private long parseDigits(String s){
+        StringBuilder digits=new StringBuilder();
+        for(char ch:s.toCharArray()){if(ch>='۰'&&ch<='۹')digits.append((char)('0'+ch-'۰'));else if(ch>='٠'&&ch<='٩')digits.append((char)('0'+ch-'٠'));else if(Character.isDigit(ch))digits.append(ch);}
+        if(digits.length()>0){long n=Long.parseLong(digits.toString());if(n>0)return n;}
+        String normalized=s.replace("ي","ی").replace("ك","ک").replace("‌"," ").replace("و"," ");
+        String[] words=normalized.split("\\s+");
+        java.util.Map<String,Long> values=new java.util.HashMap<>();
+        String[] units={"صفر","یک","دو","سه","چهار","پنج","شش","هفت","هشت","نه","ده","یازده","دوازده","سیزده","چهارده","پانزده","شانزده","هفده","هجده","نوزده"};
+        for(int i=0;i<units.length;i++)values.put(units[i],(long)i);
+        String[] tens={"بیست","سی","چهل","پنجاه","شصت","هفتاد","هشتاد","نود"};
+        for(int i=0;i<tens.length;i++)values.put(tens[i],(long)(20+i*10));
+        String[] hundreds={"صد","دویست","سیصد","چهارصد","پانصد","ششصد","هفتصد","هشتصد","نهصد"};
+        for(int i=0;i<hundreds.length;i++)values.put(hundreds[i],(long)((i+1)*100));
+        long total=0,group=0;
+        for(String word:words){Long v=values.get(word);if(v!=null){group+=v;continue;}
+            if("هزار".equals(word)||"میلیون".equals(word)||"میلیارد".equals(word)){long multiplier="هزار".equals(word)?1000L:("میلیون".equals(word)?1000000L:1000000000L);total+=Math.max(group,1)*multiplier;group=0;}
+        }
+        long result=total+group;if(result<=0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");return result;
+    }
     private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"IRR",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
     private void showContacts(){shell("اشخاص و فروشگاه‌ها");EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(button("ذخیره",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));}
     private void startVoice(){
