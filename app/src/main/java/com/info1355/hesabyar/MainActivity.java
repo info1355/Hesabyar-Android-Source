@@ -110,10 +110,15 @@ public class MainActivity extends Activity implements RecognitionListener {
         summary.addView(text("مانده خالص: "+nf.format(income-expense)+" تومان",19,0xffd9f4e9,true));
         summary.addView(text("تعداد عملیات درآمد و هزینه: "+nf.format(count),13,0xffd9f4e9,false));body.addView(summary);addGap();
         body.addView(text("گردش‌های اخیر",18,0xff173e34,true));
-        Cursor recent=repo.read().rawQuery("SELECT entry_date,description,kind FROM journal_entries ORDER BY entry_date DESC,id DESC LIMIT 50",null);
+        Cursor recent=repo.read().rawQuery("SELECT id,entry_date,description,kind FROM journal_entries ORDER BY entry_date DESC,id DESC LIMIT 50",null);
         while(recent.moveToNext()){
-            LinearLayout row=card();row.addView(text(recent.getString(1),15,0xff203b34,true));
-            row.addView(text(recent.getString(2)+" • "+new java.text.SimpleDateFormat("yyyy/MM/dd",new Locale("fa","IR")).format(new Date(recent.getLong(0))),12,0xff61766d,false));body.addView(row);addGap();
+            long entryId=recent.getLong(0);String description=recent.getString(2),kind=recent.getString(3);long date=recent.getLong(1);
+            LinearLayout row=card();row.addView(text(description,15,0xff203b34,true));
+            row.addView(text(kind+" • "+new java.text.SimpleDateFormat("yyyy/MM/dd",new Locale("fa","IR")).format(new Date(date)),12,0xff61766d,false));
+            if("INCOME".equals(kind)||"EXPENSE".equals(kind)||"TRANSFER".equals(kind)){
+                row.addView(button("حذف تراکنش",()->new AlertDialog.Builder(this).setTitle("حذف تراکنش").setMessage("این تراکنش حذف شود؟ موجودی حساب‌ها پس از حذف دوباره محاسبه خواهد شد.").setNegativeButton("انصراف",null).setPositiveButton("حذف",(d,w)->{try{repo.deleteEntry(entryId);showReports();}catch(Exception ex){alert(ex.getMessage());}}).show()));
+            }
+            body.addView(row);addGap();
         }recent.close();
     }
     private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"TOMAN",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
