@@ -19,6 +19,7 @@ public final class LedgerRepository {
         ContentValues v=new ContentValues();v.put("name",name.trim());v.put("phone",phone);v.put("card_number",card);v.put("address",address);v.put("created_at",System.currentTimeMillis());return helper.getWritableDatabase().insertOrThrow("contacts",null,v);
     }
     public long post(String kind,long amount,String description,long debitAccount,long creditAccount,Long contactId){
+        if(!"INCOME".equals(kind)&&!"EXPENSE".equals(kind)&&!"TRANSFER".equals(kind))throw new IllegalArgumentException("نوع عملیات مالی معتبر نیست");
         if(amount<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");
         if(debitAccount==creditAccount)throw new IllegalArgumentException("حساب بدهکار و بستانکار نباید یکسان باشند");
         if(description==null||description.trim().isEmpty())description="بدون شرح";
@@ -33,7 +34,7 @@ public final class LedgerRepository {
             String currency=scalar(d,"SELECT currency FROM accounts WHERE id=?",debitAccount);
             String creditCurrency=scalar(d,"SELECT currency FROM accounts WHERE id=?",creditAccount);
             if(currency==null||creditCurrency==null)throw new IllegalArgumentException("حساب انتخاب‌شده معتبر نیست");
-            if(!currency.equals(creditCurrency))throw new IllegalArgumentException("انتقال بین ارزهای متفاوت فعلاً مجاز نیست؛ ابتدا تبدیل ارز باید ثبت شود");
+            if(!"TOMAN".equals(currency)||!"TOMAN".equals(creditCurrency))throw new IllegalArgumentException("تمام حساب‌ها باید بر مبنای تومان باشند");
             ContentValues e=new ContentValues();e.put("entry_date",System.currentTimeMillis());e.put("description",description.trim());e.put("kind",kind);e.put("created_at",System.currentTimeMillis());if(contactId!=null)e.put("contact_id",contactId);
             long id=d.insertOrThrow("journal_entries",null,e);
             line(d,id,debitAccount,amount,0);line(d,id,creditAccount,0,amount);
