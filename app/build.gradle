@@ -6,9 +6,9 @@ android {
     defaultConfig {
         applicationId 'com.info1355.hesabyar'
         minSdk 23
-        targetSdk 28
-        versionCode 2
-        versionName '2.0.0'
+        targetSdk 35
+        versionCode 3
+        versionName '2.0.1'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
