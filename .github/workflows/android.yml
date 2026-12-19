@@ -110,7 +110,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode --ignore-garbage > "$RUNNER_TEMP/hesabyar-release.jks"
+          python3 - <<'PY'
+          import base64, os, re
+          raw = os.environ["KEYSTORE_B64"]
+          clean = re.sub(r"[^A-Za-z0-9+/=]", "", raw)
+          clean = clean.rstrip("=")
+          clean += "=" * ((4 - len(clean) % 4) % 4)
+          data = base64.b64decode(clean, validate=True)
+          if len(data) < 1024:
+              raise SystemExit("Decoded keystore is unexpectedly small; check the GitHub secret.")
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "hesabyar-release.jks"), "wb") as f:
+              f.write(data)
+          PY
           test -s "$RUNNER_TEMP/hesabyar-release.jks"
           keytool -list -keystore "$RUNNER_TEMP/hesabyar-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           echo "Signing keystore decoded and validated."
