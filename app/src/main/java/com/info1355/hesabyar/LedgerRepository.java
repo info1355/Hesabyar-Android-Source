@@ -24,7 +24,7 @@ public final class LedgerRepository {
         if(description==null||description.trim().isEmpty())description="بدون شرح";
         SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
         try{
-            String currency=scalar(d,"SELECT currency FROM accounts WHERE id=?",debitAccount);
+            String debitType=scalar(d,"SELECT type FROM accounts WHERE id=?",debitAccount);\n            String creditType=scalar(d,"SELECT type FROM accounts WHERE id=?",creditAccount);\n            if(debitType==null||creditType==null)throw new IllegalArgumentException("حساب انتخاب‌شده معتبر نیست");\n            if("INCOME".equals(kind)&&!("ASSET".equals(debitType)&&"INCOME".equals(creditType)))throw new IllegalArgumentException("برای درآمد، حساب دارایی باید بدهکار و حساب درآمد بستانکار باشد");\n            if("EXPENSE".equals(kind)&&!("EXPENSE".equals(debitType)&&"ASSET".equals(creditType)))throw new IllegalArgumentException("برای هزینه، حساب هزینه باید بدهکار و حساب دارایی بستانکار باشد");\n            if("TRANSFER".equals(kind)&&!("ASSET".equals(debitType)&&"ASSET".equals(creditType)))throw new IllegalArgumentException("برای انتقال، هر دو حساب باید از نوع دارایی باشند");\n            String currency=scalar(d,"SELECT currency FROM accounts WHERE id=?",debitAccount);
             String creditCurrency=scalar(d,"SELECT currency FROM accounts WHERE id=?",creditAccount);
             if(currency==null||creditCurrency==null)throw new IllegalArgumentException("حساب انتخاب‌شده معتبر نیست");
             if(!currency.equals(creditCurrency))throw new IllegalArgumentException("انتقال بین ارزهای متفاوت فعلاً مجاز نیست؛ ابتدا تبدیل ارز باید ثبت شود");
