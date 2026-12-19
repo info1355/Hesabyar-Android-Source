@@ -5,7 +5,7 @@ import android.database.*;
 import android.database.sqlite.*;
 
 public final class DbHelper extends SQLiteOpenHelper {
-    public static final String DB_NAME="hesabyar_accounting.db";
+    public static final String DB_NAME="hesabyar.db";
     public DbHelper(Context c){super(c,DB_NAME,null,2);}
     @Override public void onConfigure(SQLiteDatabase db){super.onConfigure(db);db.setForeignKeyConstraintsEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
