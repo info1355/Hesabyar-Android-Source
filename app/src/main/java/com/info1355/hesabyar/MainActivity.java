@@ -45,12 +45,12 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     private LinearLayout card(){LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(8));l.setBackground(shape(Color.WHITE,18));return l;}
-    private Button button(String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
+    private Button button(String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(0xff145343);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffd8eee4));b.setOnClickListener(v->action.run());return b;}
     private EditText field(String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setGravity(Gravity.RIGHT);e.setTextDirection(View.TEXT_DIRECTION_RTL);return e;}
     private void shell(String title){
-        ScrollView sc=new ScrollView(this);root=column();root.setPadding(dp(16),dp(14),dp(16),dp(26));root.setBackgroundColor(0xfff2f6f4);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);sc.addView(root);setContentView(sc);
+        ScrollView sc=new ScrollView(this);root=column();root.setPadding(dp(16),dp(14),dp(16),dp(26));root.setBackgroundColor(0xffeef5f1);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);sc.addView(root);setContentView(sc);
         LinearLayout top=card();top.setBackground(shape(0xff123f35,20));top.addView(text("حساب‌یار",27,Color.WHITE,true));top.addView(text(title,14,0xffd5eee5,false));root.addView(top);
-        LinearLayout nav=new LinearLayout(this);nav.setOrientation(0);nav.setGravity(Gravity.CENTER);nav.addView(button("خانه",this::showHome));nav.addView(button("ثبت",this::showEntry));nav.addView(button("حساب‌ها",this::showAccounts));nav.addView(button("اشخاص",this::showContacts));root.addView(nav);
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(0);nav.setGravity(Gravity.CENTER);nav.addView(button("خانه",this::showHome));nav.addView(button("ثبت",this::showEntry));nav.addView(button("حساب‌ها",this::showAccounts));nav.addView(button("اشخاص",this::showContacts));nav.addView(button("گزارش",this::showReports));root.addView(nav);
         body=column();body.setPadding(0,dp(8),0,0);root.addView(body);
     }
     private void addGap(){View v=new View(this);v.setLayoutParams(new LinearLayout.LayoutParams(1,dp(10)));body.addView(v);}
@@ -96,6 +96,25 @@ public class MainActivity extends Activity implements RecognitionListener {
             if("هزار".equals(word)||"میلیون".equals(word)||"میلیارد".equals(word)){long multiplier="هزار".equals(word)?1000L:("میلیون".equals(word)?1000000L:1000000000L);total+=Math.max(group,1)*multiplier;group=0;}
         }
         long result=total+group;if(result<=0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");return result;
+    }
+    private void showReports(){
+        shell("گزارش‌های مالی");
+        Calendar cal=Calendar.getInstance();cal.set(Calendar.DAY_OF_MONTH,1);cal.set(Calendar.HOUR_OF_DAY,0);cal.set(Calendar.MINUTE,0);cal.set(Calendar.SECOND,0);cal.set(Calendar.MILLISECOND,0);
+        long from=cal.getTimeInMillis();
+        Cursor c=repo.read().rawQuery("SELECT COALESCE(SUM(CASE WHEN e.kind='INCOME' THEN l.credit ELSE 0 END),0),COALESCE(SUM(CASE WHEN e.kind='EXPENSE' THEN l.debit ELSE 0 END),0),COUNT(DISTINCT e.id) FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id WHERE e.entry_date>=? AND e.kind IN ('INCOME','EXPENSE')",new String[]{String.valueOf(from)});
+        long income=0,expense=0,count=0;if(c.moveToFirst()){income=c.getLong(0);expense=c.getLong(1);count=c.getLong(2);}c.close();
+        LinearLayout summary=card();summary.setBackground(shape(0xff176b57,20));
+        summary.addView(text("گزارش ماه جاری",18,Color.WHITE,true));
+        summary.addView(text("درآمد: "+nf.format(income)+" تومان",17,Color.WHITE,true));
+        summary.addView(text("هزینه: "+nf.format(expense)+" تومان",17,Color.WHITE,true));
+        summary.addView(text("مانده خالص: "+nf.format(income-expense)+" تومان",19,0xffd9f4e9,true));
+        summary.addView(text("تعداد عملیات درآمد و هزینه: "+nf.format(count),13,0xffd9f4e9,false));body.addView(summary);addGap();
+        body.addView(text("گردش‌های اخیر",18,0xff173e34,true));
+        Cursor recent=repo.read().rawQuery("SELECT entry_date,description,kind FROM journal_entries ORDER BY entry_date DESC,id DESC LIMIT 50",null);
+        while(recent.moveToNext()){
+            LinearLayout row=card();row.addView(text(recent.getString(1),15,0xff203b34,true));
+            row.addView(text(recent.getString(2)+" • "+new java.text.SimpleDateFormat("yyyy/MM/dd",new Locale("fa","IR")).format(new Date(recent.getLong(0))),12,0xff61766d,false));body.addView(row);addGap();
+        }recent.close();
     }
     private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"TOMAN",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
     private void showContacts(){shell("اشخاص و فروشگاه‌ها");EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(button("ذخیره",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));}
