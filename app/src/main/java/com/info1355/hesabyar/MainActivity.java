@@ -58,18 +58,18 @@ public class MainActivity extends Activity implements RecognitionListener {
         shell("مدیریت هوشمند دخل‌وخرج");
         Cursor c=repo.read().rawQuery("SELECT id,type FROM accounts WHERE active=1",null);long assets=0,liabs=0;
         while(c.moveToNext()){long b=repo.balance(c.getLong(0));if("ASSET".equals(c.getString(1)))assets+=b;if("LIABILITY".equals(c.getString(1)))liabs+=b;}c.close();
-        LinearLayout summary=card();summary.setBackground(shape(0xff176b57,20));summary.addView(text("مجموع دارایی‌ها",14,0xffd9f4e9,false));summary.addView(text(nf.format(assets)+" ریال",28,Color.WHITE,true));summary.addView(text("بدهی‌ها: "+nf.format(liabs)+" ریال",14,0xffd9f4e9,false));body.addView(summary);addGap();
+        LinearLayout summary=card();summary.setBackground(shape(0xff176b57,20));summary.addView(text("مجموع دارایی‌ها",14,0xffd9f4e9,false));summary.addView(text(nf.format(assets)+" تومان",28,Color.WHITE,true));summary.addView(text("بدهی‌ها: "+nf.format(liabs)+" تومان",14,0xffd9f4e9,false));body.addView(summary);addGap();
         LinearLayout voice=card();voice.setBackground(shape(0xffe4f3ec,18));voice.addView(text("دستیار صوتی فارسی",19,0xff145343,true));voice.addView(text("فرمان بده؛ متن و مبلغ را بررسی کن و سپس تأیید کن.",13,0xff49675e,false));
         Button mic=button("🎙 شروع فرمان صوتی",this::startVoice);mic.setTextSize(17);voice.addView(mic);voiceStatus=text("مدل فارسی هنوز دریافت نشده است (حدود ۵۳ مگابایت)",12,0xff49675e,false);voice.addView(voiceStatus);body.addView(voice);addGap();
         body.addView(text("حساب‌های شما",18,0xff173e34,true));
-        Cursor a=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts WHERE active=1 ORDER BY id",null);
-        while(a.moveToNext()){LinearLayout row=card();row.addView(text(a.getString(1),15,0xff203b34,true));row.addView(text(nf.format(repo.balance(a.getLong(0)))+" "+a.getString(3),18,0xff176b57,true));body.addView(row);addGap();}a.close();
+        Cursor a=repo.read().rawQuery("SELECT id,name,type FROM accounts WHERE active=1 ORDER BY id",null);
+        while(a.moveToNext()){LinearLayout row=card();row.addView(text(a.getString(1),15,0xff203b34,true));row.addView(text(nf.format(repo.balance(a.getLong(0)))+" تومان",18,0xff176b57,true));body.addView(row);addGap();}a.close();
         body.addView(text("آخرین تراکنش‌ها",18,0xff173e34,true));
         Cursor h=repo.read().rawQuery("SELECT description,kind FROM journal_entries ORDER BY id DESC LIMIT 10",null);
         while(h.moveToNext()){LinearLayout row=card();row.addView(text(h.getString(0),15,0xff203b34,true));row.addView(text(h.getString(1),12,0xff71847d,false));body.addView(row);addGap();}h.close();
     }
     private void showEntry(){
-        shell("ثبت عملیات مالی");EditText amount=field("مبلغ به ریال",2),desc=field("شرح تراکنش",1);
+        shell("ثبت عملیات مالی");EditText amount=field("مبلغ به تومان",2),desc=field("شرح تراکنش",1);
         Spinner kind=new Spinner(this);String[] kinds={"هزینه","درآمد","انتقال بین حساب‌ها"};kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,kinds));
         Spinner cash=new Spinner(this),counter=new Spinner(this);body.addView(text("نوع عملیات",14,0xff314c43,true));body.addView(kind);body.addView(text("حساب بانکی یا نقدی",14,0xff314c43,true));body.addView(cash);body.addView(text("حساب مقابل",14,0xff314c43,true));body.addView(counter);
         Runnable update=()->{int k=kind.getSelectedItemPosition();fillAccounts(cash,"ASSET");fillAccounts(counter,k==0?"EXPENSE":(k==1?"INCOME":"ASSET"));};
@@ -97,7 +97,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
         long result=total+group;if(result<=0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");return result;
     }
-    private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"IRR",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
+    private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"TOMAN",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
     private void showContacts(){shell("اشخاص و فروشگاه‌ها");EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(button("ذخیره",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));}
     private void startVoice(){
         if(voiceBusy){stopVoice();return;}
@@ -141,9 +141,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         boolean income=p.contains("درآمد")||p.contains("حقوق")||p.contains("دریافت");
         if(!expense&&!income){alert("فرمان تشخیص داده شد، اما نوع آن مشخص نیست. برای ثبت، واژه هزینه یا درآمد را واضح بیان کنید.");return;}
         try{
-            long amount=parseDigits(p);if(p.contains("تومان"))amount=Math.multiplyExact(amount,10L);
+            long amount=parseDigits(p);
             final long value=amount;final String kind=expense?"EXPENSE":"INCOME";
-            new AlertDialog.Builder(this).setTitle("تأیید فرمان صوتی").setMessage("متن تشخیص‌داده‌شده:\n"+phrase+"\n\nنوع: "+(expense?"هزینه":"درآمد")+"\nمبلغ: "+nf.format(value)+" ریال\n\nاین عملیات پس از تأیید ثبت می‌شود.").setNegativeButton("لغو",null).setPositiveButton("تأیید و ثبت",(d,w)->{
+            new AlertDialog.Builder(this).setTitle("تأیید فرمان صوتی").setMessage("متن تشخیص‌داده‌شده:\n"+phrase+"\n\nنوع: "+(expense?"هزینه":"درآمد")+"\nمبلغ: "+nf.format(value)+" تومان\n\nاین عملیات پس از تأیید ثبت می‌شود.").setNegativeButton("لغو",null).setPositiveButton("تأیید و ثبت",(d,w)->{
                 try{long cash=firstAccount("ASSET"),other=firstAccount(expense?"EXPENSE":"INCOME");if(cash<0||other<0)throw new Exception("حساب پیش‌فرض موجود نیست");if(expense)repo.post(kind,value,"ثبت صوتی: "+phrase,other,cash,null);else repo.post(kind,value,"ثبت صوتی: "+phrase,cash,other,null);showHome();}catch(Exception e){alert(e.getMessage());}
             }).show();
         }catch(Exception e){alert("مبلغ فرمان واضح نیست. نمونه: «هزینه ۲۰۰۰۰۰ تومان خرید»");}
