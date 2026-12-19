@@ -1,0 +1,62 @@
+name: Create Hesabyar signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-key:
+    name: Generate private Android signing key
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate keystore and private credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p signing-backup
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair \
+            -keystore signing-backup/hesabyar-release.jks \
+            -storetype JKS \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
+            -alias hesabyar \
+            -keyalg RSA \
+            -keysize 3072 \
+            -validity 9125 \
+            -dname "CN=Hesabyar, OU=Android, O=Info1355"
+          base64 -w 0 signing-backup/hesabyar-release.jks > signing-backup/keystore-base64.txt
+          cat > signing-backup/PRIVATE-CREDENTIALS.txt <<EOF
+          HESABYAR ANDROID SIGNING KEY - KEEP PRIVATE
+          Alias: hesabyar
+          Store password: $STORE_PASS
+          Key password: $KEY_PASS
+
+          IMPORTANT:
+          - Keep this file and hesabyar-release.jks private and backed up.
+          - Never commit either file to the repository or send them in chat.
+          - These exact credentials and this exact keystore are required for every future update.
+          - Add the values to GitHub Actions repository secrets before building a signed release:
+            RELEASE_KEY_ALIAS = hesabyar
+            RELEASE_STORE_PASSWORD = the Store password above
+            RELEASE_KEY_PASSWORD = the Key password above
+            RELEASE_KEYSTORE_BASE64 = the full contents of keystore-base64.txt
+          EOF
+          chmod 600 signing-backup/*
+          keytool -list -keystore signing-backup/hesabyar-release.jks -storepass "$STORE_PASS" -alias hesabyar >/dev/null
+
+      - name: Package private backup
+        run: |
+          cd signing-backup
+          zip -q ../Hesabyar-Signing-Key-PRIVATE.zip hesabyar-release.jks PRIVATE-CREDENTIALS.txt keystore-base64.txt
+
+      - name: Upload private backup (short retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hesabyar-Signing-Key-PRIVATE
+          path: Hesabyar-Signing-Key-PRIVATE.zip
+          if-no-files-found: error
+          retention-days: 1
