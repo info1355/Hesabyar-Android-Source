@@ -106,9 +106,16 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        shell: bash
         run: |
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/hesabyar-release.jks"
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode --ignore-garbage > "$RUNNER_TEMP/hesabyar-release.jks"
           test -s "$RUNNER_TEMP/hesabyar-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/hesabyar-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "Signing keystore decoded and validated."
 
       - name: Build signed release APK
         if: steps.signing.outputs.ready == 'true'
