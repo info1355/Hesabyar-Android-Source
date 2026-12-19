@@ -1,28 +1,138 @@
 package com.info1355.hesabyar;
 
+import android.Manifest;
 import android.app.*;
-import android.os.Bundle;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.*;
 import android.view.*;
 import android.widget.*;
-import android.graphics.Typeface;
 import android.database.Cursor;
+import java.io.*;
+import java.net.*;
 import java.text.NumberFormat;
-import java.util.Locale;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.zip.*;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.SpeechService;
+import org.vosk.android.RecognitionListener;
+import org.json.JSONObject;
 
-public class MainActivity extends Activity {
-    private LedgerRepository repo; private LinearLayout root,body; private final NumberFormat nf=NumberFormat.getInstance(new Locale("fa","IR"));
+public class MainActivity extends Activity implements RecognitionListener {
+    private static final int MIC_REQUEST=72;
+    private static final String MODEL_URL="https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip";
+    private static final String MODEL_DIR="vosk-model-small-fa-0.42";
+    private LedgerRepository repo;
+    private LinearLayout root,body;
+    private final NumberFormat nf=NumberFormat.getInstance(new Locale("fa","IR"));
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private Model speechModel;
+    private SpeechService speechService;
+    private TextView voiceStatus;
+    private boolean voiceBusy=false;
+
     @Override public void onCreate(Bundle b){super.onCreate(b);repo=new LedgerRepository(this);showHome();}
-    private TextView label(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff172536);t.setGravity(Gravity.RIGHT);t.setTextDirection(View.TEXT_DIRECTION_RTL);t.setPadding(12,12,12,12);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
-    private Button btn(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());return b;}
+    private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
+    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    private TextView text(String s,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);t.setTextDirection(View.TEXT_DIRECTION_RTL);t.setPadding(dp(12),dp(8),dp(12),dp(8));if(bold)t.setTypeface(null,Typeface.BOLD);return t;
+    }
+    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+    private LinearLayout card(){LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(8));l.setBackground(shape(Color.WHITE,18));return l;}
+    private Button button(String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
     private EditText field(String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setGravity(Gravity.RIGHT);e.setTextDirection(View.TEXT_DIRECTION_RTL);return e;}
-    private void shell(String title){ScrollView sc=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(16,12,16,24);root.setBackgroundColor(0xfff3f6fa);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);sc.addView(root);setContentView(sc);root.addView(label("حساب‌یار",27,true));root.addView(label(title,18,true));LinearLayout nav=new LinearLayout(this);nav.setOrientation(0);nav.addView(btn("خانه",this::showHome));nav.addView(btn("ثبت",this::showEntry));nav.addView(btn("حساب‌ها",this::showAccounts));nav.addView(btn("اشخاص",this::showContacts));root.addView(nav);body=new LinearLayout(this);body.setOrientation(1);root.addView(body);}
-    private void showHome(){shell("نمای کلی");Cursor c=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts WHERE active=1 ORDER BY id",null);long assets=0,liabs=0;while(c.moveToNext()){long bal=repo.balance(c.getLong(0));String type=c.getString(2);if("ASSET".equals(type))assets+=bal;if("LIABILITY".equals(type))liabs+=bal;}c.close();body.addView(label("دارایی‌ها: "+nf.format(assets),21,true));body.addView(label("بدهی‌ها: "+nf.format(liabs),18,false));body.addView(label("خالص دارایی: "+nf.format(assets-liabs),20,true));body.addView(label("مانده حساب‌ها",19,true));Cursor a=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts WHERE active=1 ORDER BY id",null);while(a.moveToNext())body.addView(label(a.getString(1)+"  |  "+nf.format(repo.balance(a.getLong(0)))+"  "+a.getString(3),16,false));a.close();body.addView(label("آخرین ثبت‌ها",19,true));Cursor h=repo.read().rawQuery("SELECT id,description,kind,entry_date FROM journal_entries ORDER BY id DESC LIMIT 20",null);while(h.moveToNext())body.addView(label(h.getString(2)+" — "+h.getString(1),15,false));h.close();}
-    private void showEntry(){shell("ثبت عملیات مالی");EditText amount=field("مبلغ (ریال)",2),desc=field("شرح",1);Spinner kind=new Spinner(this);String[] kinds={"هزینه","درآمد","انتقال بین حساب‌ها"};kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,kinds));Spinner from=new Spinner(this),to=new Spinner(this);body.addView(kind);body.addView(label("حساب نقدی / بانکی",14,false));body.addView(from);body.addView(label("حساب مقابل / مقصد",14,false));body.addView(to);
-        Runnable updateChoices=()->{int k=kind.getSelectedItemPosition();fillAccounts(from,"ASSET");fillAccounts(to,k==0?"EXPENSE":(k==1?"INCOME":"ASSET"));};kind.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){updateChoices.run();}public void onNothingSelected(android.widget.AdapterView<?> p){}});updateChoices.run();body.addView(amount);body.addView(desc);body.addView(btn("ثبت قطعی",()->{try{long n=parse(amount.getText().toString());long f=selectedId(from,"ASSET");int k=kind.getSelectedItemPosition();String targetType=k==0?"EXPENSE":(k==1?"INCOME":"ASSET");long t=selectedId(to,targetType);if(k==0)repo.post("EXPENSE",n,desc.getText().toString(),t,f,null);else if(k==1)repo.post("INCOME",n,desc.getText().toString(),f,t,null);else repo.post("TRANSFER",n,desc.getText().toString(),t,f,null);Toast.makeText(this,"ثبت شد",Toast.LENGTH_SHORT).show();showHome();}catch(Exception ex){new AlertDialog.Builder(this).setMessage(ex.getMessage()==null?"اطلاعات معتبر نیست":ex.getMessage()).setPositiveButton("باشه",null).show();}}));}
-    private void fillAccounts(Spinner s,String type){java.util.ArrayList<String> names=new java.util.ArrayList<>();Cursor c=repo.read().rawQuery("SELECT name FROM accounts WHERE active=1 AND type=? ORDER BY id",new String[]{type});while(c.moveToNext())names.add(c.getString(0));c.close();s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names));}
+    private void shell(String title){
+        ScrollView sc=new ScrollView(this);root=column();root.setPadding(dp(16),dp(14),dp(16),dp(26));root.setBackgroundColor(0xfff2f6f4);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);sc.addView(root);setContentView(sc);
+        LinearLayout top=card();top.setBackground(shape(0xff123f35,20));top.addView(text("حساب‌یار",27,Color.WHITE,true));top.addView(text(title,14,0xffd5eee5,false));root.addView(top);
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(0);nav.setGravity(Gravity.CENTER);nav.addView(button("خانه",this::showHome));nav.addView(button("ثبت",this::showEntry));nav.addView(button("حساب‌ها",this::showAccounts));nav.addView(button("اشخاص",this::showContacts));root.addView(nav);
+        body=column();body.setPadding(0,dp(8),0,0);root.addView(body);
+    }
+    private void addGap(){View v=new View(this);v.setLayoutParams(new LinearLayout.LayoutParams(1,dp(10)));body.addView(v);}
+    private void showHome(){
+        shell("مدیریت هوشمند دخل‌وخرج");
+        Cursor c=repo.read().rawQuery("SELECT id,type FROM accounts WHERE active=1",null);long assets=0,liabs=0;
+        while(c.moveToNext()){long b=repo.balance(c.getLong(0));if("ASSET".equals(c.getString(1)))assets+=b;if("LIABILITY".equals(c.getString(1)))liabs+=b;}c.close();
+        LinearLayout summary=card();summary.setBackground(shape(0xff176b57,20));summary.addView(text("مجموع دارایی‌ها",14,0xffd9f4e9,false));summary.addView(text(nf.format(assets)+" ریال",28,Color.WHITE,true));summary.addView(text("بدهی‌ها: "+nf.format(liabs)+" ریال",14,0xffd9f4e9,false));body.addView(summary);addGap();
+        LinearLayout voice=card();voice.setBackground(shape(0xffe4f3ec,18));voice.addView(text("دستیار صوتی فارسی",19,0xff145343,true));voice.addView(text("فرمان بده؛ متن و مبلغ را بررسی کن و سپس تأیید کن.",13,0xff49675e,false));
+        Button mic=button("🎙 شروع فرمان صوتی",this::startVoice);mic.setTextSize(17);voice.addView(mic);voiceStatus=text("مدل فارسی هنوز دریافت نشده است (حدود ۵۳ مگابایت)",12,0xff49675e,false);voice.addView(voiceStatus);body.addView(voice);addGap();
+        body.addView(text("حساب‌های شما",18,0xff173e34,true));
+        Cursor a=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts WHERE active=1 ORDER BY id",null);
+        while(a.moveToNext()){LinearLayout row=card();row.addView(text(a.getString(1),15,0xff203b34,true));row.addView(text(nf.format(repo.balance(a.getLong(0)))+" "+a.getString(3),18,0xff176b57,true));body.addView(row);addGap();}a.close();
+        body.addView(text("آخرین تراکنش‌ها",18,0xff173e34,true));
+        Cursor h=repo.read().rawQuery("SELECT description,kind FROM journal_entries ORDER BY id DESC LIMIT 10",null);
+        while(h.moveToNext()){LinearLayout row=card();row.addView(text(h.getString(0),15,0xff203b34,true));row.addView(text(h.getString(1),12,0xff71847d,false));body.addView(row);addGap();}h.close();
+    }
+    private void showEntry(){
+        shell("ثبت عملیات مالی");EditText amount=field("مبلغ به ریال",2),desc=field("شرح تراکنش",1);
+        Spinner kind=new Spinner(this);String[] kinds={"هزینه","درآمد","انتقال بین حساب‌ها"};kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,kinds));
+        Spinner cash=new Spinner(this),counter=new Spinner(this);body.addView(text("نوع عملیات",14,0xff314c43,true));body.addView(kind);body.addView(text("حساب بانکی یا نقدی",14,0xff314c43,true));body.addView(cash);body.addView(text("حساب مقابل",14,0xff314c43,true));body.addView(counter);
+        Runnable update=()->{int k=kind.getSelectedItemPosition();fillAccounts(cash,"ASSET");fillAccounts(counter,k==0?"EXPENSE":(k==1?"INCOME":"ASSET"));};
+        kind.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){update.run();}public void onNothingSelected(android.widget.AdapterView<?> p){}});update.run();
+        body.addView(amount);body.addView(desc);body.addView(button("ثبت تراکنش",()->{try{long n=parseDigits(amount.getText().toString());long a=selectedId(cash,"ASSET");int k=kind.getSelectedItemPosition();String t=k==0?"EXPENSE":(k==1?"INCOME":"ASSET");long b=selectedId(counter,t);if(k==0)repo.post("EXPENSE",n,desc.getText().toString(),b,a,null);else if(k==1)repo.post("INCOME",n,desc.getText().toString(),a,b,null);else repo.post("TRANSFER",n,desc.getText().toString(),b,a,null);showHome();}catch(Exception e){alert(e.getMessage());}}));
+    }
+    private void fillAccounts(Spinner s,String type){ArrayList<String> names=new ArrayList<>();Cursor c=repo.read().rawQuery("SELECT name FROM accounts WHERE active=1 AND type=? ORDER BY id",new String[]{type});while(c.moveToNext())names.add(c.getString(0));c.close();s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names));}
     private long selectedId(Spinner s,String type){Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=? ORDER BY id LIMIT 1 OFFSET "+s.getSelectedItemPosition(),new String[]{type});long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;}
-    private long parse(String s){String x=s.replace(",","").replace("٬","").replace("٫","").replaceAll("[۰-۹]","");StringBuilder b=new StringBuilder();for(char ch:s.toCharArray()){if(ch>='۰'&&ch<='۹')b.append((char)('0'+ch-'۰'));else if(ch>='٠'&&ch<='٩')b.append((char)('0'+ch-'٠'));else if(Character.isDigit(ch))b.append(ch);}long n=Long.parseLong(b.toString());if(n<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");return n;}
-    private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب (مثلاً بانک ملت)",1);Spinner type=new Spinner(this);String[] types={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,types));body.addView(name);body.addView(type);body.addView(btn("افزودن حساب",()->{try{String[] vals={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),vals[type.getSelectedItemPosition()],"IRR",0);showAccounts();}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}));Cursor c=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts ORDER BY id",null);while(c.moveToNext())body.addView(label(c.getString(1)+" — "+c.getString(2)+" — "+nf.format(repo.balance(c.getLong(0))),15,false));c.close();}
-    private void showContacts(){shell("اشخاص و طرف‌حساب‌ها");EditText name=field("نام شخص / فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(btn("ذخیره شخص",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());Toast.makeText(this,"ذخیره شد",Toast.LENGTH_SHORT).show();showContacts();}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}));Cursor c=repo.read().rawQuery("SELECT name,phone FROM contacts ORDER BY name",null);while(c.moveToNext())body.addView(label(c.getString(0)+" — "+c.getString(1),15,false));c.close();}
-    @Override protected void onDestroy(){super.onDestroy();if(repo!=null)repo.close();}
+    private long parseDigits(String s){StringBuilder b=new StringBuilder();for(char ch:s.toCharArray()){if(ch>='۰'&&ch<='۹')b.append((char)('0'+ch-'۰'));else if(ch>='٠'&&ch<='٩')b.append((char)('0'+ch-'٠'));else if(Character.isDigit(ch))b.append(ch);}if(b.length()==0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");long n=Long.parseLong(b.toString());if(n<=0)throw new IllegalArgumentException("مبلغ نامعتبر است");return n;}
+    private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"IRR",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
+    private void showContacts(){shell("اشخاص و فروشگاه‌ها");EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(button("ذخیره",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));}
+    private void startVoice(){
+        if(voiceBusy){stopVoice();return;}
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_REQUEST);return;}
+        File dir=new File(getFilesDir(),"models/"+MODEL_DIR);
+        if(new File(dir,"am/final.mdl").exists()){startRecognizer(dir);return;}
+        new AlertDialog.Builder(this).setTitle("دریافت مدل فارسی").setMessage("برای فرمان صوتی کاملاً آفلاین، مدل فارسی Vosk باید یک‌بار دریافت شود. حجم دانلود حدود ۵۳ مگابایت است. پس از دریافت، تشخیص گفتار بدون اینترنت انجام می‌شود.").setNegativeButton("بعداً",null).setPositiveButton("دریافت مدل", (d,w)->downloadModel()).show();
+    }
+    private void downloadModel(){
+        if(voiceStatus!=null)voiceStatus.setText("در حال دریافت مدل فارسی…");
+        worker.execute(()->{
+            File base=new File(getFilesDir(),"models");if(!base.exists())base.mkdirs();File zip=new File(base,"fa-model.zip");File temp=new File(base,MODEL_DIR+".tmp");
+            try{
+                URL url=new URL(MODEL_URL);HttpURLConnection con=(HttpURLConnection)url.openConnection();con.setConnectTimeout(20000);con.setReadTimeout(60000);con.connect();
+                int total=con.getContentLength();try(InputStream in=new BufferedInputStream(con.getInputStream());FileOutputStream out=new FileOutputStream(zip)){byte[] buf=new byte[16384];int n;long got=0;while((n=in.read(buf))!=-1){out.write(buf,0,n);got+=n;if(total>0){final int p=(int)(got*100/total);handler.post(()->{if(voiceStatus!=null)voiceStatus.setText("دریافت مدل فارسی: "+p+"٪");});}}}
+                if(temp.exists())deleteTree(temp);temp.mkdirs();
+                try(ZipInputStream zin=new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)))){ZipEntry e;while((e=zin.getNextEntry())!=null){File dest=new File(temp,e.getName());String rootPath=temp.getCanonicalPath()+File.separator;if(!dest.getCanonicalPath().startsWith(rootPath))throw new IOException("Invalid model archive");if(e.isDirectory())dest.mkdirs();else{File parent=dest.getParentFile();if(parent!=null)parent.mkdirs();try(FileOutputStream out=new FileOutputStream(dest)){byte[] b=new byte[16384];int n;while((n=zin.read(b))!=-1)out.write(b,0,n);}}zin.closeEntry();}}
+                File modelDir=new File(temp,MODEL_DIR);if(!new File(modelDir,"am/final.mdl").exists())throw new IOException("مدل فارسی ناقص دریافت شده است");
+                File finalDir=new File(base,MODEL_DIR);if(finalDir.exists())deleteTree(finalDir);if(!modelDir.renameTo(finalDir))throw new IOException("امکان آماده‌سازی مدل وجود ندارد");deleteTree(temp);zip.delete();
+                handler.post(()->{if(voiceStatus!=null)voiceStatus.setText("مدل فارسی آماده است؛ از این پس آفلاین کار می‌کند.");startRecognizer(finalDir);});
+            }catch(Exception e){handler.post(()->{if(voiceStatus!=null)voiceStatus.setText("دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید.");alert("دریافت مدل انجام نشد: "+e.getMessage());});}
+        });
+    }
+    private void startRecognizer(File dir){
+        try{if(speechModel==null)speechModel=new Model(dir.getAbsolutePath());Recognizer rec=new Recognizer(speechModel,16000.0f);speechService=new SpeechService(rec,16000.0f);speechService.startListening(this);voiceBusy=true;if(voiceStatus!=null)voiceStatus.setText("در حال شنیدن… فرمان را واضح بیان کنید.");}
+        catch(Exception e){alert("راه‌اندازی تشخیص گفتار ناموفق بود: "+e.getMessage());}
+    }
+    private void stopVoice(){if(speechService!=null){speechService.stop();speechService.shutdown();speechService=null;}voiceBusy=false;if(voiceStatus!=null)voiceStatus.setText("شنود متوقف شد.");}
+    @Override public void onResult(String s){handleSpeech(s);}
+    @Override public void onFinalResult(String s){handleSpeech(s);}
+    @Override public void onPartialResult(String s){ }
+    @Override public void onError(Exception e){voiceBusy=false;handler.post(()->alert("خطای میکروفون یا تشخیص گفتار: "+e.getMessage()));}
+    @Override public void onTimeout(){voiceBusy=false;handler.post(()->{if(voiceStatus!=null)voiceStatus.setText("زمان شنود پایان یافت.");});}
+    private void handleSpeech(String raw){
+        try{JSONObject o=new JSONObject(raw);String phrase=o.optString("text","").trim();if(phrase.isEmpty())return;stopVoice();confirmCommand(phrase);}
+        catch(Exception ignored){}
+    }
+    private void confirmCommand(String phrase){
+        String p=phrase.replace("ي","ی").replace("ك","ک");
+        boolean expense=p.contains("هزینه")||p.contains("خرید")||p.contains("پرداخت");
+        boolean income=p.contains("درآمد")||p.contains("حقوق")||p.contains("دریافت");
+        if(!expense&&!income){alert("فرمان تشخیص داده شد، اما نوع آن مشخص نیست. برای ثبت، واژه هزینه یا درآمد را واضح بیان کنید.");return;}
+        try{
+            long amount=parseDigits(p);if(p.contains("تومان"))amount=Math.multiplyExact(amount,10L);
+            final long value=amount;final String kind=expense?"EXPENSE":"INCOME";
+            new AlertDialog.Builder(this).setTitle("تأیید فرمان صوتی").setMessage("متن تشخیص‌داده‌شده:\n"+phrase+"\n\nنوع: "+(expense?"هزینه":"درآمد")+"\nمبلغ: "+nf.format(value)+" ریال\n\nاین عملیات پس از تأیید ثبت می‌شود.").setNegativeButton("لغو",null).setPositiveButton("تأیید و ثبت",(d,w)->{
+                try{long cash=firstAccount("ASSET"),other=firstAccount(expense?"EXPENSE":"INCOME");if(cash<0||other<0)throw new Exception("حساب پیش‌فرض موجود نیست");if(expense)repo.post(kind,value,"ثبت صوتی: "+phrase,other,cash,null);else repo.post(kind,value,"ثبت صوتی: "+phrase,cash,other,null);showHome();}catch(Exception e){alert(e.getMessage());}
+            }).show();
+        }catch(Exception e){alert("مبلغ فرمان واضح نیست. نمونه: «هزینه ۲۰۰۰۰۰ تومان خرید»");}
+    }
+    private long firstAccount(String type){Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=? ORDER BY id LIMIT 1",new String[]{type});long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;}
+    private void alert(String s){new AlertDialog.Builder(this).setMessage(s==null?"خطای نامشخص":s).setPositiveButton("باشه",null).show();}
+    private void deleteTree(File f){if(f.isDirectory()){File[] a=f.listFiles();if(a!=null)for(File x:a)deleteTree(x);}f.delete();}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==MIC_REQUEST&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startVoice();else if(r==MIC_REQUEST)alert("برای فرمان صوتی، اجازه میکروفون لازم است.");}
+    @Override protected void onDestroy(){super.onDestroy();stopVoice();if(speechModel!=null)speechModel.close();worker.shutdownNow();if(repo!=null)repo.close();}
 }
