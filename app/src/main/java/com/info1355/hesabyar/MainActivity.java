@@ -1,102 +1,27 @@
 package com.info1355.hesabyar;
 
-import android.app.Activity;
+import android.app.*;
 import android.os.Bundle;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
-import android.content.ContentValues;
-import android.graphics.Typeface;
-import android.view.Gravity;
-import android.view.View;
+import android.view.*;
 import android.widget.*;
-import java.text.DecimalFormat;
+import android.graphics.Typeface;
+import android.database.Cursor;
+import java.text.NumberFormat;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private DB db;
-    private LinearLayout root, history;
-    private TextView totals;
-    private EditText amount, note;
-    private Spinner kind;
-    private final DecimalFormat fmt = new DecimalFormat("#,##0");
-
-    public void onCreate(Bundle b) {
-        super.onCreate(b);
-        db = new DB();
-        buildScreen();
-        refresh();
-    }
-
-    private TextView text(String s, int size, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(size); t.setTextColor(0xff202938);
-        t.setGravity(Gravity.RIGHT); t.setTextDirection(View.TEXT_DIRECTION_RTL);
-        if (bold) t.setTypeface(null, Typeface.BOLD);
-        t.setPadding(8, 10, 8, 10);
-        return t;
-    }
-
-    private void buildScreen() {
-        ScrollView scroll = new ScrollView(this);
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(18,18,18,18); root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackgroundColor(0xfff4f6fa);
-        scroll.addView(root); setContentView(scroll);
-        root.addView(text("حساب‌یار شخصی", 26, true));
-        root.addView(text("مدیریت آفلاین دخل‌وخرج", 15, false));
-        totals = text("", 19, true); totals.setBackgroundColor(0xffe2edf8); root.addView(totals);
-        root.addView(text("ثبت تراکنش جدید", 20, true));
-        kind = new Spinner(this);
-        String[] kinds={"هزینه","درآمد"};
-        kind.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, kinds));
-        root.addView(kind);
-        amount = new EditText(this); amount.setSingleLine(true); amount.setInputType(2);
-        amount.setHint("مبلغ به تومان"); amount.setGravity(Gravity.RIGHT); root.addView(amount);
-        note = new EditText(this); note.setSingleLine(true);
-        note.setHint("شرح تراکنش (مثلاً خرید یا حقوق)"); note.setGravity(Gravity.RIGHT); root.addView(note);
-        Button add = new Button(this); add.setText("ثبت تراکنش"); root.addView(add);
-        add.setOnClickListener(v -> save());
-        root.addView(text("آخرین تراکنش‌ها", 20, true));
-        history = new LinearLayout(this); history.setOrientation(LinearLayout.VERTICAL); root.addView(history);
-        Button refresh = new Button(this); refresh.setText("به‌روزرسانی"); refresh.setOnClickListener(v -> refresh()); root.addView(refresh);
-        root.addView(text("اطلاعات فقط روی همین گوشی ذخیره می‌شود؛ برنامه برای ثبت اطلاعات به اینترنت نیاز ندارد.", 13, false));
-    }
-
-    private void save() {
-        String raw=amount.getText().toString().trim();
-        if(raw.isEmpty()){ amount.setError("مبلغ را وارد کنید"); return; }
-        long value;
-        try { value=Long.parseLong(raw.replace(",","")); } catch(Exception e){ amount.setError("مبلغ معتبر نیست"); return; }
-        if(value<=0){ amount.setError("مبلغ باید بیشتر از صفر باشد"); return; }
-        ContentValues cv=new ContentValues();
-        cv.put("type", kind.getSelectedItemPosition()==0 ? "expense":"income");
-        cv.put("amount",value); cv.put("note",note.getText().toString().trim());
-        cv.put("created",System.currentTimeMillis());
-        db.getWritableDatabase().insert("transactions",null,cv);
-        amount.setText(""); note.setText(""); refresh();
-        Toast.makeText(this,"تراکنش ذخیره شد",Toast.LENGTH_SHORT).show();
-    }
-
-    private void refresh() {
-        SQLiteDatabase d=db.getReadableDatabase();
-        Cursor c=d.rawQuery("SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0), COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) FROM transactions",null);
-        long income=0,expense=0; if(c.moveToFirst()){income=c.getLong(0);expense=c.getLong(1);} c.close();
-        totals.setText("مجموع درآمد: "+fmt.format(income)+" تومان\nمجموع هزینه: "+fmt.format(expense)+" تومان\nمانده: "+fmt.format(income-expense)+" تومان");
-        history.removeAllViews();
-        Cursor h=d.rawQuery("SELECT type,amount,note,created FROM transactions ORDER BY id DESC LIMIT 50",null);
-        while(h.moveToNext()){
-            String label=(h.getString(0).equals("income")?"درآمد  +":"هزینه  −")+"  "+fmt.format(h.getLong(1))+" تومان";
-            String memo=h.getString(2); if(memo==null||memo.isEmpty()) memo="بدون شرح";
-            history.addView(text(label+"\n"+memo,16,true));
-            View line=new View(this); line.setBackgroundColor(0xffdce2e9);
-            history.addView(line,new LinearLayout.LayoutParams(-1,1));
-        }
-        h.close();
-    }
-
-    class DB extends SQLiteOpenHelper {
-        DB(){super(MainActivity.this,"hesabyar.db",null,1);}
-        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,amount INTEGER NOT NULL,note TEXT,created INTEGER NOT NULL)");}
-        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){}
-    }
+    private LedgerRepository repo; private LinearLayout root,body; private final NumberFormat nf=NumberFormat.getInstance(new Locale("fa","IR"));
+    @Override public void onCreate(Bundle b){super.onCreate(b);repo=new LedgerRepository(this);showHome();}
+    private TextView label(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff172536);t.setGravity(Gravity.RIGHT);t.setTextDirection(View.TEXT_DIRECTION_RTL);t.setPadding(12,12,12,12);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
+    private Button btn(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());return b;}
+    private EditText field(String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setGravity(Gravity.RIGHT);e.setTextDirection(View.TEXT_DIRECTION_RTL);return e;}
+    private void shell(String title){ScrollView sc=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(16,12,16,24);root.setBackgroundColor(0xfff3f6fa);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);sc.addView(root);setContentView(sc);root.addView(label("حساب‌یار",27,true));root.addView(label(title,18,true));LinearLayout nav=new LinearLayout(this);nav.setOrientation(0);nav.addView(btn("خانه",this::showHome));nav.addView(btn("ثبت",this::showEntry));nav.addView(btn("حساب‌ها",this::showAccounts));nav.addView(btn("اشخاص",this::showContacts));root.addView(nav);body=new LinearLayout(this);body.setOrientation(1);root.addView(body);}
+    private void showHome(){shell("نمای کلی");Cursor c=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts WHERE active=1 ORDER BY id",null);long assets=0,liabs=0;while(c.moveToNext()){long bal=repo.balance(c.getLong(0));String type=c.getString(2);if("ASSET".equals(type))assets+=bal;if("LIABILITY".equals(type))liabs+=bal;}c.close();body.addView(label("دارایی‌ها: "+nf.format(assets),21,true));body.addView(label("بدهی‌ها: "+nf.format(liabs),18,false));body.addView(label("خالص دارایی: "+nf.format(assets-liabs),20,true));body.addView(label("مانده حساب‌ها",19,true));Cursor a=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts WHERE active=1 ORDER BY id",null);while(a.moveToNext())body.addView(label(a.getString(1)+"  |  "+nf.format(repo.balance(a.getLong(0)))+"  "+a.getString(3),16,false));a.close();body.addView(label("آخرین ثبت‌ها",19,true));Cursor h=repo.read().rawQuery("SELECT id,description,kind,entry_date FROM journal_entries ORDER BY id DESC LIMIT 20",null);while(h.moveToNext())body.addView(label(h.getString(2)+" — "+h.getString(1),15,false));h.close();}
+    private void showEntry(){shell("ثبت عملیات مالی");EditText amount=field("مبلغ (ریال)",2),desc=field("شرح",1);Spinner kind=new Spinner(this);String[] kinds={"هزینه","درآمد","انتقال بین حساب‌ها"};kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,kinds));Spinner from=new Spinner(this),to=new Spinner(this);fillAccounts(from);fillAccounts(to);body.addView(kind);body.addView(label("حساب پرداخت‌کننده / مبدأ",14,false));body.addView(from);body.addView(label("حساب دریافت‌کننده / مقصد",14,false));body.addView(to);body.addView(amount);body.addView(desc);body.addView(btn("ثبت قطعی",()->{try{long n=parse(amount.getText().toString());long f=selectedId(from),t=selectedId(to);int k=kind.getSelectedItemPosition();if(k==0)repo.post("EXPENSE",n,desc.getText().toString(),t,f,null);else if(k==1)repo.post("INCOME",n,desc.getText().toString(),f,t,null);else repo.post("TRANSFER",n,desc.getText().toString(),t,f,null);Toast.makeText(this,"ثبت شد",Toast.LENGTH_SHORT).show();showHome();}catch(Exception ex){new AlertDialog.Builder(this).setMessage(ex.getMessage()==null?"اطلاعات معتبر نیست":ex.getMessage()).setPositiveButton("باشه",null).show();}}));}
+    private void fillAccounts(Spinner s){java.util.ArrayList<String> names=new java.util.ArrayList<>();Cursor c=repo.read().rawQuery("SELECT name FROM accounts WHERE active=1 ORDER BY id",null);while(c.moveToNext())names.add(c.getString(0));c.close();s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names));}
+    private long selectedId(Spinner s){Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 ORDER BY id LIMIT 1 OFFSET "+s.getSelectedItemPosition(),null);long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;}
+    private long parse(String s){String x=s.replace(",","").replace("٬","").replace("٫","").replaceAll("[۰-۹]","");StringBuilder b=new StringBuilder();for(char ch:s.toCharArray()){if(ch>='۰'&&ch<='۹')b.append((char)('0'+ch-'۰'));else if(ch>='٠'&&ch<='٩')b.append((char)('0'+ch-'٠'));else if(Character.isDigit(ch))b.append(ch);}long n=Long.parseLong(b.toString());if(n<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");return n;}
+    private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب (مثلاً بانک ملت)",1);Spinner type=new Spinner(this);String[] types={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,types));body.addView(name);body.addView(type);body.addView(btn("افزودن حساب",()->{try{String[] vals={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),vals[type.getSelectedItemPosition()],"IRR",0);showAccounts();}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}));Cursor c=repo.read().rawQuery("SELECT id,name,type,currency FROM accounts ORDER BY id",null);while(c.moveToNext())body.addView(label(c.getString(1)+" — "+c.getString(2)+" — "+nf.format(repo.balance(c.getLong(0))),15,false));c.close();}
+    private void showContacts(){shell("اشخاص و طرف‌حساب‌ها");EditText name=field("نام شخص / فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(btn("ذخیره شخص",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());Toast.makeText(this,"ذخیره شد",Toast.LENGTH_SHORT).show();showContacts();}catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}));Cursor c=repo.read().rawQuery("SELECT name,phone FROM contacts ORDER BY name",null);while(c.moveToNext())body.addView(label(c.getString(0)+" — "+c.getString(1),15,false));c.close();}
+    @Override protected void onDestroy(){super.onDestroy();if(repo!=null)repo.close();}
 }
