@@ -331,7 +331,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                     dialog.dismiss();showQuickVoiceBankForm(phrase,parsed.destinationHint);return;
                 }
                 if(parsed.kind==VoiceCommandParser.Kind.PAY_PERSON && parsed.person.state!=VoiceCommandParser.MatchState.MATCHED){
-                    dialog.dismiss();showQuickVoicePersonForm(phrase,parsed.person==null?"":parsed.person.value);return;
+                    dialog.dismiss();showQuickVoicePersonForm(phrase,parsed.personHint);return;
                 }
                 alert("برای این فرمان، مورد جدیدی برای ثبت خودکار شناسایی نشد. ابتدا ابهام‌ها باید از طریق فرم مربوطه برطرف شوند.");
             });
@@ -342,7 +342,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         LinearLayout box=column();box.setPadding(dp(12),dp(8),dp(12),dp(8));
         EditText bank=field("نام بانک",1),label=field("عنوان حساب (مثلاً مهر نورا)",1),number=field("شماره حساب (اختیاری)",1),cardNo=field("شماره کارت (اختیاری)",1),iban=field("شماره شبا (اختیاری)",1);
         String guess=suggested==null?"":suggested.trim();
-        if(!guess.isEmpty())label.setText(guess);
+        if(!guess.isEmpty()){label.setText(guess);bank.setText(guess);}
         box.addView(text("ثبت حساب بانکی جدید",18,0xff145343,true));box.addView(bank);box.addView(label);box.addView(number);box.addView(cardNo);box.addView(iban);
         new AlertDialog.Builder(this).setView(box).setNegativeButton("انصراف",null).setPositiveButton("ذخیره حساب", (d,w)->{
             try{String bankName=bank.getText().toString().trim();String accountLabel=label.getText().toString().trim();if(bankName.isEmpty()||accountLabel.isEmpty())throw new IllegalArgumentException("نام بانک و عنوان حساب الزامی است.");repo.addBankAccount(bankName,accountLabel,number.getText().toString(),cardNo.getText().toString(),iban.getText().toString(),0);showVoiceDebugPanel(phrase);}
