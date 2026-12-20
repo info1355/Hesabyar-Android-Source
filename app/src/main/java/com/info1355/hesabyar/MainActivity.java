@@ -57,17 +57,37 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void addGap(){View v=new View(this);v.setLayoutParams(new LinearLayout.LayoutParams(1,dp(10)));body.addView(v);}
     private void showHome(){
         shell("مدیریت هوشمند دخل‌وخرج");
-        Cursor c=repo.read().rawQuery("SELECT id,type FROM accounts WHERE active=1",null);long assets=0,liabs=0;
-        while(c.moveToNext()){long b=repo.balance(c.getLong(0));if("ASSET".equals(c.getString(1)))assets+=b;if("LIABILITY".equals(c.getString(1)))liabs+=b;}c.close();
-        LinearLayout summary=card();summary.setBackground(shape(0xff176b57,20));summary.addView(text("مجموع دارایی‌ها",14,0xffd9f4e9,false));summary.addView(text(nf.format(assets)+" تومان",28,Color.WHITE,true));summary.addView(text("بدهی‌ها: "+nf.format(liabs)+" تومان",14,0xffd9f4e9,false));body.addView(summary);addGap();
-        LinearLayout voice=card();voice.setBackground(shape(0xffe4f3ec,18));voice.addView(text("دستیار صوتی فارسی",19,0xff145343,true));voice.addView(text("فرمان بده؛ متن و مبلغ را بررسی کن و سپس تأیید کن.",13,0xff49675e,false));
-        Button mic=button("🎙 شروع فرمان صوتی",this::startVoice);mic.setTextSize(17);voice.addView(mic);voiceStatus=text("مدل فارسی هنوز دریافت نشده است (حدود ۵۳ مگابایت)",12,0xff49675e,false);voice.addView(voiceStatus);body.addView(voice);addGap();
-        body.addView(text("حساب‌های شما",18,0xff173e34,true));
-        Cursor a=repo.read().rawQuery("SELECT id,name,type FROM accounts WHERE active=1 ORDER BY id",null);
-        while(a.moveToNext()){LinearLayout row=card();row.addView(text(a.getString(1),15,0xff203b34,true));row.addView(text(nf.format(repo.balance(a.getLong(0)))+" تومان",18,0xff176b57,true));body.addView(row);addGap();}a.close();
+        long bank=repo.sumBankBalances();
+        long receivable=repo.sumCounterparty("RECEIVABLE");
+        long payable=repo.sumCounterparty("PAYABLE");
+        long cashAndOther=repo.sumByType("ASSET")-bank-repo.sumCounterparty("RECEIVABLE");
+        long assets=Math.addExact(Math.addExact(bank,cashAndOther),receivable);
+        long net=assets-payable;
+        LinearLayout summary=card();summary.setBackground(shape(0xff176b57,20));
+        summary.addView(text("مجموع دارایی‌ها",14,0xffd9f4e9,false));
+        summary.addView(text(nf.format(assets)+" تومان",28,Color.WHITE,true));
+        summary.addView(text("خالص دارایی: "+nf.format(net)+" تومان",16,0xffd9f4e9,true));
+        body.addView(summary);addGap();
+        LinearLayout metrics=column();
+        metrics.addView(metricCard("موجودی بانک‌ها",bank,0xff176b57));
+        metrics.addView(metricCard("میزان بستانکاری / طلب",receivable,0xff087eaa));
+        metrics.addView(metricCard("میزان بدهی",payable,0xffb45309));
+        metrics.addView(metricCard("نقد و سایر دارایی‌ها",cashAndOther,0xff526b61));
+        body.addView(metrics);addGap();
+        LinearLayout voice=card();voice.setBackground(shape(0xffe4f3ec,18));
+        voice.addView(text("دستیار صوتی فارسی",19,0xff145343,true));
+        voice.addView(text("فرمان بده؛ متن و مبلغ را بررسی کن و سپس تأیید کن.",13,0xff49675e,false));
+        Button mic=button("🎙 شروع فرمان صوتی",this::startVoice);mic.setTextSize(17);voice.addView(mic);
+        voiceStatus=text("مدل فارسی هنوز دریافت نشده است (حدود ۵۳ مگابایت)",12,0xff49675e,false);voice.addView(voiceStatus);body.addView(voice);addGap();
+        body.addView(text("حساب‌های بانکی",18,0xff173e34,true));
+        Cursor banks=repo.read().rawQuery("SELECT a.id,b.bank_name,a.name FROM accounts a JOIN bank_details b ON b.account_id=a.id WHERE a.active=1 ORDER BY a.id",null);
+        while(banks.moveToNext()){LinearLayout row=card();row.addView(text(banks.getString(1)+" • "+banks.getString(2),15,0xff203b34,true));row.addView(text(nf.format(repo.balance(banks.getLong(0)))+" تومان",18,0xff176b57,true));body.addView(row);addGap();}banks.close();
         body.addView(text("آخرین تراکنش‌ها",18,0xff173e34,true));
         Cursor h=repo.read().rawQuery("SELECT description,kind FROM journal_entries ORDER BY id DESC LIMIT 10",null);
         while(h.moveToNext()){LinearLayout row=card();row.addView(text(h.getString(0),15,0xff203b34,true));row.addView(text(h.getString(1),12,0xff71847d,false));body.addView(row);addGap();}h.close();
+    }
+    private LinearLayout metricCard(String label,long amount,int color){
+        LinearLayout box=card();box.addView(text(label,13,color,true));box.addView(text(nf.format(amount)+" تومان",20,0xff173e34,true));return box;
     }
     private void showEntry(){
         shell("ثبت عملیات مالی");EditText amount=field("مبلغ به تومان",2),desc=field("شرح تراکنش",1);
