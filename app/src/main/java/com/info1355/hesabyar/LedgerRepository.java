@@ -108,6 +108,72 @@ public final class LedgerRepository {
         }finally{d.endTransaction();}
     }
 
+    /** Records a loan received: increase bank asset and the named person's payable liability. */
+    public long postLoanReceived(long amount,String description,long bankAccountId,long payableAccountId,Long contactId){
+        if(amount<=0)throw new IllegalArgumentException("مبلغ قرض باید بیشتر از صفر باشد");
+        if(bankAccountId==payableAccountId)throw new IllegalArgumentException("حساب بانک و بدهی نمی‌توانند یکسان باشند");
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            if(!"ASSET".equals(scalar(d,"SELECT type FROM accounts WHERE id=?",bankAccountId))
+                    ||!"LIABILITY".equals(scalar(d,"SELECT type FROM accounts WHERE id=?",payableAccountId)))
+                throw new IllegalArgumentException("حساب بانکی و بدهی معتبر لازم است");
+            validateContactLink(d,contactId,payableAccountId,"PAYABLE");
+            long id=insertTransferEntry(d,amount,description,contactId,bankAccountId,payableAccountId);
+            d.setTransactionSuccessful();return id;
+        }finally{d.endTransaction();}
+    }
+
+    /** Records repayment of a received loan; cannot repay more than the outstanding liability. */
+    public long postLoanRepayment(long amount,String description,long payableAccountId,long bankAccountId,Long contactId){
+        if(amount<=0)throw new IllegalArgumentException("مبلغ بازپرداخت باید بیشتر از صفر باشد");
+        if(payableAccountId==bankAccountId)throw new IllegalArgumentException("حساب‌ها نمی‌توانند یکسان باشند");
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            if(!"LIABILITY".equals(scalar(d,"SELECT type FROM accounts WHERE id=?",payableAccountId))
+                    ||!"ASSET".equals(scalar(d,"SELECT type FROM accounts WHERE id=?",bankAccountId)))
+                throw new IllegalArgumentException("حساب بدهی و بانک معتبر لازم است");
+            if(balance(payableAccountId)<amount)throw new IllegalArgumentException("مبلغ از مانده بدهی بیشتر است");
+            validateContactLink(d,contactId,payableAccountId,"PAYABLE");
+            long id=insertTransferEntry(d,amount,description,contactId,payableAccountId,bankAccountId);
+            d.setTransactionSuccessful();return id;
+        }finally{d.endTransaction();}
+    }
+
+    /** Collects repayment of a loan previously issued to a person. */
+    public long postReceivableCollection(long amount,String description,long bankAccountId,long receivableAccountId,Long contactId){
+        if(amount<=0)throw new IllegalArgumentException("مبلغ دریافتی باید بیشتر از صفر باشد");
+        if(bankAccountId==receivableAccountId)throw new IllegalArgumentException("حساب‌ها نمی‌توانند یکسان باشند");
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            if(!"ASSET".equals(scalar(d,"SELECT type FROM accounts WHERE id=?",bankAccountId))
+                    ||!"ASSET".equals(scalar(d,"SELECT type FROM accounts WHERE id=?",receivableAccountId)))
+                throw new IllegalArgumentException("حساب بانک و طلب معتبر لازم است");
+            if(balance(receivableAccountId)<amount)throw new IllegalArgumentException("مبلغ از مانده طلب بیشتر است");
+            validateContactLink(d,contactId,receivableAccountId,"RECEIVABLE");
+            long id=insertTransferEntry(d,amount,description,contactId,bankAccountId,receivableAccountId);
+            d.setTransactionSuccessful();return id;
+        }finally{d.endTransaction();}
+    }
+
+    private void validateContactLink(SQLiteDatabase d,Long contactId,long accountId,String role){
+        if(contactId==null)return;
+        Cursor c=d.rawQuery("SELECT COUNT(*) FROM contact_accounts WHERE contact_id=? AND account_id=? AND role=?",
+                new String[]{String.valueOf(contactId),String.valueOf(accountId),role});
+        boolean valid=c.moveToFirst()&&c.getInt(0)==1;c.close();
+        if(!valid)throw new IllegalArgumentException("حساب به پرونده انتخاب‌شده متصل نیست");
+    }
+
+    private long insertTransferEntry(SQLiteDatabase d,long amount,String description,Long contactId,long debitAccount,long creditAccount){
+        ContentValues e=new ContentValues();
+        e.put("entry_date",System.currentTimeMillis());
+        e.put("description",description==null?"انتقال بین حساب‌ها":description.trim());
+        e.put("kind","TRANSFER");e.put("created_at",System.currentTimeMillis());
+        if(contactId!=null)e.put("contact_id",contactId);
+        long id=d.insertOrThrow("journal_entries",null,e);
+        line(d,id,debitAccount,amount,0);line(d,id,creditAccount,0,amount);
+        return id;
+    }
+
     public long postPayableSettlement(long amount,String description,long payableAccountId,long bankAccountId,Long contactId){
         if(amount<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");
         if(payableAccountId==bankAccountId)throw new IllegalArgumentException("حساب‌ها نمی‌توانند یکسان باشند");
