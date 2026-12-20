@@ -2,7 +2,7 @@ name: Build Hesabyar APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'stabilization/1.0-release' ]
   workflow_dispatch:
 
 permissions:
