@@ -333,11 +333,58 @@ public class MainActivity extends Activity implements RecognitionListener {
                 if(parsed.kind==VoiceCommandParser.Kind.PAY_PERSON && parsed.person.state!=VoiceCommandParser.MatchState.MATCHED){
                     dialog.dismiss();showQuickVoicePersonForm(phrase,parsed.personHint);return;
                 }
+                if(parsed.kind==VoiceCommandParser.Kind.DEPOSIT && parsed.destinationAccount.state==VoiceCommandParser.MatchState.MATCHED){
+                    dialog.dismiss();showDepositSourceDialog(parsed.amountToman,parsed.destinationAccount.value);return;
+                }
                 alert("برای این فرمان، مورد جدیدی برای ثبت خودکار شناسایی نشد. ابتدا ابهام‌ها باید از طریق فرم مربوطه برطرف شوند.");
             });
         });
         dialog.show();
     }
+    private void showDepositSourceDialog(Long amount,String destinationName){
+        if(amount==null||amount<=0){alert("مبلغ معتبر برای ثبت وجود ندارد.");return;}
+        new AlertDialog.Builder(this).setTitle("منبع وجه را مشخص کنید")
+            .setMessage("مبلغ "+nf.format(amount)+" تومان به حساب «"+destinationName+"» اضافه شود. این مبلغ از کجا تأمین شده است؟")
+            .setItems(new String[]{"درآمد جدید","انتقال از کیف پول نقدی","انتقال از یک حساب بانکی دیگر"},(d,which)->{
+                try{
+                    long destinationId=accountIdByName(destinationName,"ASSET");
+                    if(destinationId<0)throw new IllegalArgumentException("حساب مقصد پیدا نشد.");
+                    if(which==0){
+                        long incomeId=firstAccount("INCOME");
+                        if(incomeId<0)throw new IllegalArgumentException("حساب درآمد در سیستم وجود ندارد.");
+                        new AlertDialog.Builder(this).setMessage("ثبت درآمد "+nf.format(amount)+" تومان در حساب "+destinationName+" تأیید می‌کنید؟")
+                            .setNegativeButton("بازگشت",null).setPositiveButton("تأیید و ثبت",(x,y)->{
+                                try{repo.post("INCOME",amount,"ثبت صوتی درآمد در "+destinationName,destinationId,incomeId,null);showHome();}
+                                catch(Exception ex){alert("ثبت درآمد ناموفق بود: "+ex.getMessage());}
+                            }).show();
+                    }else if(which==1){
+                        long cashId=accountIdByName("کیف پول نقدی","ASSET");
+                        if(cashId<0||cashId==destinationId)throw new IllegalArgumentException("کیف پول نقدی معتبر پیدا نشد.");
+                        new AlertDialog.Builder(this).setMessage("انتقال "+nf.format(amount)+" تومان از کیف پول نقدی به "+destinationName+" ثبت شود؟")
+                            .setNegativeButton("بازگشت",null).setPositiveButton("تأیید و ثبت",(x,y)->{
+                                try{repo.post("TRANSFER",amount,"انتقال صوتی از کیف پول نقدی به "+destinationName,destinationId,cashId,null);showHome();}
+                                catch(Exception ex){alert("ثبت انتقال ناموفق بود: "+ex.getMessage());}
+                            }).show();
+                    }else{
+                        ArrayList<String> names=voiceBankNames();
+                        ArrayList<Long> ids=new ArrayList<>();
+                        Cursor cur=repo.read().rawQuery("SELECT a.id FROM accounts a JOIN bank_details b ON b.account_id=a.id WHERE a.active=1 AND a.name<>? ORDER BY a.id",new String[]{destinationName});
+                        while(cur.moveToNext())ids.add(cur.getLong(0));cur.close();
+                        if(names.isEmpty()||ids.isEmpty())throw new IllegalArgumentException("حساب بانکی دیگری برای انتقال ثبت نشده است.");
+                        String[] labels=names.toArray(new String[0]);
+                        new AlertDialog.Builder(this).setTitle("حساب مبدأ را انتخاب کنید").setItems(labels,(x,index)->{
+                            long sourceId=ids.get(index);
+                            new AlertDialog.Builder(this).setMessage("انتقال "+nf.format(amount)+" تومان از "+labels[index]+" به "+destinationName+" ثبت شود؟")
+                                .setNegativeButton("بازگشت",null).setPositiveButton("تأیید و ثبت",(z,w)->{
+                                    try{repo.post("TRANSFER",amount,"انتقال صوتی از "+labels[index]+" به "+destinationName,destinationId,sourceId,null);showHome();}
+                                    catch(Exception ex){alert("ثبت انتقال ناموفق بود: "+ex.getMessage());}
+                                }).show();
+                        }).show();
+                    }
+                }catch(Exception ex){alert(ex.getMessage());}
+            }).setNegativeButton("انصراف",null).show();
+    }
+
     private void showQuickVoiceBankForm(String phrase,String suggested){
         LinearLayout box=column();box.setPadding(dp(12),dp(8),dp(12),dp(8));
         EditText bank=field("نام بانک",1),label=field("عنوان حساب (مثلاً مهر نورا)",1),number=field("شماره حساب (اختیاری)",1),cardNo=field("شماره کارت (اختیاری)",1),iban=field("شماره شبا (اختیاری)",1);
