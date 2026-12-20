@@ -243,6 +243,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         else if("انتقال".equals(kind))error="فرمان انتقال در پردازشگر صوتی فعلی پشتیبانی نمی‌شود.";
         if(amount.isEmpty())error+=(error.isEmpty()?"":"\n")+"مبلغ از فرمان استخراج نشد.";
         String result=error.isEmpty()?"اطلاعات اولیه استخراج شد؛ برای ثبت، تأیید کاربر لازم است.":"ثبت مجاز نیست؛ ابتدا فیلدهای ناموفق را اصلاح کنید.";
+        final String debugError=error;
 
         LinearLayout panel=column();
         panel.setPadding(dp(12),dp(8),dp(12),dp(8));
