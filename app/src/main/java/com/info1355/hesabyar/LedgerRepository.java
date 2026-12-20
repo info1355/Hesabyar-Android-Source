@@ -80,6 +80,34 @@ public final class LedgerRepository {
         long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;
     }
 
+    /** Records a newly issued loan: debit the person's receivable asset and credit the bank asset. */
+    public long postLoanGiven(long amount,String description,long receivableAccountId,long bankAccountId,Long contactId){
+        if(amount<=0)throw new IllegalArgumentException("مبلغ قرض باید بیشتر از صفر باشد");
+        if(receivableAccountId==bankAccountId)throw new IllegalArgumentException("حساب طلب و بانک نمی‌توانند یکسان باشند");
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            String receivableType=scalar(d,"SELECT type FROM accounts WHERE id=?",receivableAccountId);
+            String bankType=scalar(d,"SELECT type FROM accounts WHERE id=?",bankAccountId);
+            if(!"ASSET".equals(receivableType)||!"ASSET".equals(bankType))
+                throw new IllegalArgumentException("برای پرداخت قرض، حساب طلب شخص و حساب بانکی معتبر لازم است");
+            if(contactId!=null){
+                Cursor link=d.rawQuery("SELECT COUNT(*) FROM contact_accounts WHERE contact_id=? AND account_id=? AND role='RECEIVABLE'",
+                        new String[]{String.valueOf(contactId),String.valueOf(receivableAccountId)});
+                boolean valid=link.moveToFirst()&&link.getInt(0)==1;link.close();
+                if(!valid)throw new IllegalArgumentException("حساب طلب به پرونده این شخص متصل نیست");
+            }
+            ContentValues e=new ContentValues();
+            e.put("entry_date",System.currentTimeMillis());
+            e.put("description",description==null?"قرض پرداختی":description.trim());
+            e.put("kind","TRANSFER");e.put("created_at",System.currentTimeMillis());
+            if(contactId!=null)e.put("contact_id",contactId);
+            long id=d.insertOrThrow("journal_entries",null,e);
+            line(d,id,receivableAccountId,amount,0);
+            line(d,id,bankAccountId,0,amount);
+            d.setTransactionSuccessful();return id;
+        }finally{d.endTransaction();}
+    }
+
     public long postPayableSettlement(long amount,String description,long payableAccountId,long bankAccountId,Long contactId){
         if(amount<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");
         if(payableAccountId==bankAccountId)throw new IllegalArgumentException("حساب‌ها نمی‌توانند یکسان باشند");
