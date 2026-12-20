@@ -9,15 +9,50 @@ public final class LedgerRepository {
     private final DbHelper helper;
     public LedgerRepository(Context c){helper=new DbHelper(c);}
     public SQLiteDatabase read(){return helper.getReadableDatabase();}
+
     public long addAccount(String name,String type,String currency,long opening){
         if(name==null||name.trim().isEmpty())throw new IllegalArgumentException("نام حساب الزامی است");
         if(opening<0)throw new IllegalArgumentException("موجودی اولیه نمی‌تواند منفی باشد");
-        SQLiteDatabase d=helper.getWritableDatabase();ContentValues v=new ContentValues();v.put("name",name.trim());v.put("type",type);v.put("currency",currency);v.put("opening_balance",opening);v.put("created_at",System.currentTimeMillis());return d.insertOrThrow("accounts",null,v);
+        if(!"TOMAN".equals(currency))throw new IllegalArgumentException("واحد پول فقط تومان است");
+        SQLiteDatabase d=helper.getWritableDatabase();ContentValues v=new ContentValues();
+        v.put("name",name.trim());v.put("type",type);v.put("currency","TOMAN");v.put("opening_balance",opening);v.put("created_at",System.currentTimeMillis());
+        return d.insertOrThrow("accounts",null,v);
     }
+
+    public long addBankAccount(String bankName,String accountLabel,String accountNumber,String cardNumber,String iban,long opening){
+        if(bankName==null||bankName.trim().isEmpty())throw new IllegalArgumentException("نام بانک الزامی است");
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            String label=(accountLabel==null||accountLabel.trim().isEmpty())?bankName.trim():accountLabel.trim();
+            ContentValues a=new ContentValues();a.put("name",label);a.put("type","ASSET");a.put("currency","TOMAN");a.put("opening_balance",opening);a.put("created_at",System.currentTimeMillis());
+            long id=d.insertOrThrow("accounts",null,a);
+            ContentValues b=new ContentValues();b.put("account_id",id);b.put("bank_name",bankName.trim());b.put("account_number",accountNumber);b.put("card_number",cardNumber);b.put("iban",iban);
+            d.insertOrThrow("bank_details",null,b);d.setTransactionSuccessful();return id;
+        }finally{d.endTransaction();}
+    }
+
     public long addContact(String name,String phone,String card,String address){
         if(name==null||name.trim().isEmpty())throw new IllegalArgumentException("نام شخص الزامی است");
-        ContentValues v=new ContentValues();v.put("name",name.trim());v.put("phone",phone);v.put("card_number",card);v.put("address",address);v.put("created_at",System.currentTimeMillis());return helper.getWritableDatabase().insertOrThrow("contacts",null,v);
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            ContentValues v=new ContentValues();v.put("name",name.trim());v.put("phone",phone);v.put("card_number",card);v.put("address",address);v.put("created_at",System.currentTimeMillis());
+            long contactId=d.insertOrThrow("contacts",null,v);
+            long receivable=insertLinkedAccount(d,"طلب از "+name.trim(),"ASSET");
+            long payable=insertLinkedAccount(d,"بدهی به "+name.trim(),"LIABILITY");
+            linkContactAccount(d,contactId,receivable,"RECEIVABLE");
+            linkContactAccount(d,contactId,payable,"PAYABLE");
+            d.setTransactionSuccessful();return contactId;
+        }finally{d.endTransaction();}
     }
+
+    private long insertLinkedAccount(SQLiteDatabase d,String name,String type){
+        ContentValues a=new ContentValues();a.put("name",name);a.put("type",type);a.put("currency","TOMAN");a.put("created_at",System.currentTimeMillis());
+        return d.insertOrThrow("accounts",null,a);
+    }
+    private void linkContactAccount(SQLiteDatabase d,long contact,long account,String role){
+        ContentValues v=new ContentValues();v.put("contact_id",contact);v.put("account_id",account);v.put("role",role);d.insertOrThrow("contact_accounts",null,v);
+    }
+
     public long post(String kind,long amount,String description,long debitAccount,long creditAccount,Long contactId){
         if(!"INCOME".equals(kind)&&!"EXPENSE".equals(kind)&&!"TRANSFER".equals(kind))throw new IllegalArgumentException("نوع عملیات مالی معتبر نیست");
         if(amount<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");
@@ -33,14 +68,12 @@ public final class LedgerRepository {
             if("TRANSFER".equals(kind)&&!("ASSET".equals(debitType)&&"ASSET".equals(creditType)))throw new IllegalArgumentException("برای انتقال، هر دو حساب باید از نوع دارایی باشند");
             String currency=scalar(d,"SELECT currency FROM accounts WHERE id=?",debitAccount);
             String creditCurrency=scalar(d,"SELECT currency FROM accounts WHERE id=?",creditAccount);
-            if(currency==null||creditCurrency==null)throw new IllegalArgumentException("حساب انتخاب‌شده معتبر نیست");
             if(!"TOMAN".equals(currency)||!"TOMAN".equals(creditCurrency))throw new IllegalArgumentException("تمام حساب‌ها باید بر مبنای تومان باشند");
             ContentValues e=new ContentValues();e.put("entry_date",System.currentTimeMillis());e.put("description",description.trim());e.put("kind",kind);e.put("created_at",System.currentTimeMillis());if(contactId!=null)e.put("contact_id",contactId);
-            long id=d.insertOrThrow("journal_entries",null,e);
-            line(d,id,debitAccount,amount,0);line(d,id,creditAccount,0,amount);
-            d.setTransactionSuccessful();return id;
+            long id=d.insertOrThrow("journal_entries",null,e);line(d,id,debitAccount,amount,0);line(d,id,creditAccount,0,amount);d.setTransactionSuccessful();return id;
         }finally{d.endTransaction();}
     }
+
     public void deleteEntry(long entryId){
         SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
         try{
@@ -48,17 +81,33 @@ public final class LedgerRepository {
             if(!c.moveToFirst()){c.close();throw new IllegalArgumentException("تراکنش پیدا نشد");}
             String kind=c.getString(0);c.close();
             if(!"INCOME".equals(kind)&&!"EXPENSE".equals(kind)&&!"TRANSFER".equals(kind))throw new IllegalArgumentException("این سند قابل حذف از این بخش نیست");
-            int rows=d.delete("journal_entries","id=?",new String[]{String.valueOf(entryId)});
-            if(rows!=1)throw new IllegalStateException("حذف تراکنش انجام نشد");
+            if(d.delete("journal_entries","id=?",new String[]{String.valueOf(entryId)})!=1)throw new IllegalStateException("حذف تراکنش انجام نشد");
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
     }
-    private void line(SQLiteDatabase d,long entry,long account,long debit,long credit){ContentValues v=new ContentValues();v.put("entry_id",entry);v.put("account_id",account);v.put("debit",debit);v.put("credit",credit);d.insertOrThrow("journal_lines",null,v);}
+
+    private void line(SQLiteDatabase d,long entry,long account,long debit,long credit){
+        ContentValues v=new ContentValues();v.put("entry_id",entry);v.put("account_id",account);v.put("debit",debit);v.put("credit",credit);d.insertOrThrow("journal_lines",null,v);
+    }
     private String scalar(SQLiteDatabase d,String sql,long id){Cursor c=d.rawQuery(sql,new String[]{String.valueOf(id)});String s=c.moveToFirst()?c.getString(0):null;c.close();return s;}
+
     public long balance(long accountId){
         SQLiteDatabase d=helper.getReadableDatabase();Cursor c=d.rawQuery("SELECT a.opening_balance,a.type,COALESCE(SUM(l.debit),0),COALESCE(SUM(l.credit),0) FROM accounts a LEFT JOIN journal_lines l ON l.account_id=a.id WHERE a.id=? GROUP BY a.id",new String[]{String.valueOf(accountId)});
         if(!c.moveToFirst()){c.close();return 0;}long opening=c.getLong(0),debit=c.getLong(2),credit=c.getLong(3);String type=c.getString(1);c.close();
         return ("ASSET".equals(type)||"EXPENSE".equals(type))?opening+debit-credit:opening+credit-debit;
+    }
+
+    public long sumByType(String type){
+        Cursor c=read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=?",new String[]{type});
+        long total=0;while(c.moveToNext())total=Math.addExact(total,balance(c.getLong(0)));c.close();return total;
+    }
+    public long sumBankBalances(){
+        Cursor c=read().rawQuery("SELECT account_id FROM bank_details",null);long total=0;
+        while(c.moveToNext())total=Math.addExact(total,balance(c.getLong(0)));c.close();return total;
+    }
+    public long sumCounterparty(String role){
+        Cursor c=read().rawQuery("SELECT ca.account_id FROM contact_accounts ca JOIN accounts a ON a.id=ca.account_id WHERE ca.role=? AND a.active=1",new String[]{role});
+        long total=0;while(c.moveToNext())total=Math.addExact(total,balance(c.getLong(0)));c.close();return total;
     }
     public void close(){helper.close();}
 }
