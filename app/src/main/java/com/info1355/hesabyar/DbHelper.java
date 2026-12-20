@@ -5,7 +5,7 @@ import android.database.sqlite.*;
 
 public final class DbHelper extends SQLiteOpenHelper {
     public static final String DB_NAME="hesabyar.db";
-    private static final int DB_VERSION=3;
+    private static final int DB_VERSION=4;
 
     public DbHelper(Context context){super(context,DB_NAME,null,DB_VERSION);}
 
@@ -51,15 +51,13 @@ public final class DbHelper extends SQLiteOpenHelper {
         db.insertOrThrow("categories",null,values);
     }
 
-    // All previous records were confirmed as test data; start with a clean schema.
+    // Never destroy a user's ledger during an app upgrade.
+    // Version 4 intentionally keeps the existing schema and all financial records.
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
-        db.execSQL("DROP TABLE IF EXISTS journal_lines");
-        db.execSQL("DROP TABLE IF EXISTS journal_entries");
-        db.execSQL("DROP TABLE IF EXISTS budgets");
-        db.execSQL("DROP TABLE IF EXISTS reminders");
-        db.execSQL("DROP TABLE IF EXISTS categories");
-        db.execSQL("DROP TABLE IF EXISTS contacts");
-        db.execSQL("DROP TABLE IF EXISTS accounts");
-        onCreate(db);
+        if(oldVersion<4){
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_entries_date ON journal_entries(entry_date DESC)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lines_entry ON journal_lines(entry_id)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lines_account ON journal_lines(account_id)");
+        }
     }
 }
