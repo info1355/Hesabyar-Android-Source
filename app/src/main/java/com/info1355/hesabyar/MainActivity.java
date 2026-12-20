@@ -321,7 +321,15 @@ public class MainActivity extends Activity implements RecognitionListener {
         panel.addView(text("مدیر فرمان صوتی — بازبینی و ویرایش",19,0xff145343,true));
         panel.addView(text("متن فرمان قابل ویرایش است. حساب‌ها و اشخاص ثبت‌شده را از فهرست انتخاب کنید؛ اگر موردی وجود ندارد، از دکمه ثبت جدید استفاده کنید.",13,0xff65776f,false));
         EditText command=field("متن فرمان را اصلاح کنید",1);command.setSingleLine(false);command.setMinLines(2);command.setText(phrase);panel.addView(command);
-        panel.addView(text("نوع عملیات: "+voiceKindLabel(parsed.kind),14,0xff145343,true));
+        panel.addView(text("نوع عملیات را صریحاً انتخاب کنید",14,0xff145343,true));
+        Spinner operationMode=new Spinner(this);
+        operationMode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"الف) انتقال از حساب مبدأ به حساب مقصد","ب) برداشت از حساب مبدأ و واریز به شخص"}));
+        panel.addView(operationMode);
+        Spinner personPurpose=new Spinner(this);
+        personPurpose.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"قرض جدید — ایجاد طلب از شخص","تسویه بدهی قبلی — کاهش بدهی به شخص"}));
+        panel.addView(text("ماهیت پرداخت به شخص (فقط در حالت ب)",13,0xff203b34,true));panel.addView(personPurpose);
         EditText amount=field("مبلغ به تومان",2);
         if(parsed.amountToman!=null)amount.setText(String.valueOf(parsed.amountToman));
         panel.addView(text("مبلغ (تومان)",13,0xff203b34,true));panel.addView(amount);
@@ -330,9 +338,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         fillVoiceSpinner(source,banks,parsed.sourceHint);
         fillVoiceSpinner(destination,banks,parsed.destinationHint);
         fillVoiceSpinner(person,people,parsed.personHint);
-        panel.addView(text("حساب مبدأ — در صورت نیاز انتخاب کنید",13,0xff203b34,true));panel.addView(source);
-        panel.addView(text("حساب مقصد — در صورت نیاز انتخاب کنید",13,0xff203b34,true));panel.addView(destination);
-        panel.addView(text("شخص / بستانکار",13,0xff203b34,true));panel.addView(person);
+        panel.addView(text("حساب مبدأ — پول از این حساب برداشت می‌شود",13,0xff203b34,true));panel.addView(source);
+        panel.addView(text("حساب مقصد — فقط برای حالت الف؛ پول به این حساب واریز می‌شود",13,0xff203b34,true));panel.addView(destination);
+        panel.addView(text("بستانکار / قرض‌گیرنده — فقط برای حالت ب",13,0xff203b34,true));panel.addView(person);
         LinearLayout addButtons=new LinearLayout(this);addButtons.setOrientation(LinearLayout.HORIZONTAL);
         Button addBank=button("＋ ثبت حساب جدید",()->showQuickVoiceBankForm(command.getText().toString(), ""));
         Button addPerson=button("＋ ثبت شخص جدید",()->showQuickVoicePersonForm(command.getText().toString(), ""));
@@ -348,23 +356,17 @@ public class MainActivity extends Activity implements RecognitionListener {
                 Long amountValue;
                 try{amountValue=parseDigits(amount.getText().toString());}catch(Exception ex){alert("مبلغ را به تومان و به‌صورت معتبر وارد کنید.");return;}
                 String src=spinnerValue(source),dst=spinnerValue(destination),who=spinnerValue(person);
-                if(current.kind==VoiceCommandParser.Kind.PAY_PERSON){
-                    if(src.isEmpty()||who.isEmpty()){alert("حساب مبدأ و شخص را از فهرست انتخاب کنید یا با دکمه‌های ثبت جدید بسازید.");return;}
-                    dialog.dismiss();
-                    String normalizedCommand=VoiceCommandParser.normalize(command.getText().toString());
-                    if(normalizedCommand.contains("قرض"))showLoanGivenConfirmation(amountValue,src,who);
-                    else showPayPersonConfirmation(amountValue,src,who);
-                    return;
-                }
-                if(current.kind==VoiceCommandParser.Kind.DEPOSIT){
-                    if(dst.isEmpty()){alert("حساب مقصد را انتخاب کنید یا حساب جدید بسازید.");return;}
-                    dialog.dismiss();showDepositSourceDialog(amountValue,dst);return;
-                }
-                if(current.kind==VoiceCommandParser.Kind.TRANSFER){
-                    if(src.isEmpty()||dst.isEmpty()){alert("حساب مبدأ و مقصد انتقال را انتخاب کنید.");return;}
+                if(src.isEmpty()){alert("حساب مبدأ را انتخاب کنید یا با دکمه ثبت حساب جدید بسازید.");return;}
+                if(operationMode.getSelectedItemPosition()==0){
+                    if(dst.isEmpty()){alert("حساب مقصد را انتخاب کنید یا با دکمه ثبت حساب جدید بسازید.");return;}
+                    if(src.equals(dst)){alert("حساب مبدأ و مقصد نمی‌توانند یکسان باشند.");return;}
                     dialog.dismiss();showTransferConfirmation(amountValue,src,dst);return;
                 }
-                alert("نوع فرمان هنوز پشتیبانی نمی‌شود یا از متن ویرایش‌شده قابل تشخیص نیست. لطفاً جمله را دقیق‌تر اصلاح کنید.");
+                if(who.isEmpty()){alert("بستانکار یا قرض‌گیرنده را انتخاب کنید یا شخص جدید ثبت کنید.");return;}
+                dialog.dismiss();
+                if(personPurpose.getSelectedItemPosition()==0)showLoanGivenConfirmation(amountValue,src,who);
+                else showPayPersonConfirmation(amountValue,src,who);
+                return;
             });
         });
         dialog.show();
