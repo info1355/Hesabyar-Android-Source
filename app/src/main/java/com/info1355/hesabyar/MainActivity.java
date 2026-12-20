@@ -165,7 +165,21 @@ public class MainActivity extends Activity implements RecognitionListener {
             body.addView(row);addGap();
         }recent.close();
     }
-    private void showAccounts(){shell("حساب‌ها");EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی / بانک یا نقد","بدهی","درآمد","هزینه","سرمایه"};type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"TOMAN",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));}
+    private void showAccounts(){
+        shell("مدیریت حساب‌ها و بانک‌ها");
+        body.addView(text("افزودن حساب بانکی",18,0xff145343,true));
+        EditText bank=field("نام بانک",1),label=field("عنوان حساب",1),number=field("شماره حساب",3),cardNo=field("شماره کارت",3),iban=field("شماره شبا",1),opening=field("موجودی اولیه به تومان",2);
+        body.addView(bank);body.addView(label);body.addView(number);body.addView(cardNo);body.addView(iban);body.addView(opening);
+        body.addView(button("ثبت حساب بانکی",()->{try{
+            long amount=opening.getText().toString().trim().isEmpty()?0:parseDigits(opening.getText().toString());
+            repo.addBankAccount(bank.getText().toString(),label.getText().toString(),number.getText().toString(),cardNo.getText().toString(),iban.getText().toString(),amount);
+            showAccounts();
+        }catch(Exception e){alert(e.getMessage());}}));
+        addGap();body.addView(text("افزودن حساب عمومی",18,0xff145343,true));
+        EditText name=field("نام حساب",1);Spinner type=new Spinner(this);String[] labels={"دارایی نقدی","بدهی","درآمد","هزینه","سرمایه"};
+        type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);
+        body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"TOMAN",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));
+    }
     private void showContacts(){shell("اشخاص و فروشگاه‌ها");EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(button("ذخیره",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));}
     private void startVoice(){
         if(voiceBusy){stopVoice();return;}
