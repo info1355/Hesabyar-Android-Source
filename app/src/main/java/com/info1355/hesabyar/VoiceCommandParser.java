@@ -9,7 +9,7 @@ import java.util.*;
  * Every financial mutation must be confirmed by the user.
  */
 public final class VoiceCommandParser {
-    public enum Kind { INCOME, EXPENSE, TRANSFER, RECEIVABLE, PAYABLE, SETTLEMENT, UNKNOWN }
+    public enum Kind { INCOME, EXPENSE, TRANSFER, PAY_PERSON, DEPOSIT, RECEIVABLE, PAYABLE, SETTLEMENT, UNKNOWN }
     public enum MatchState { MATCHED, NOT_FOUND, AMBIGUOUS, NOT_MENTIONED }
 
     public static final class Match {
@@ -29,10 +29,12 @@ public final class VoiceCommandParser {
         public final Match person;
         public final String sourceHint;
         public final String destinationHint;
+        public final Match sourceAccount;
+        public final Match destinationAccount;
         public final List<String> missing;
-        Result(String raw,String normalized,Kind kind,Long amount,String amountText,Match bank,Match person,String source,String destination,List<String> missing){
+        Result(String raw,String normalized,Kind kind,Long amount,String amountText,Match bank,Match person,String source,String destination,Match sourceAccount,Match destinationAccount,List<String> missing){
             this.raw=raw;this.normalized=normalized;this.kind=kind;this.amountToman=amount;this.amountText=amountText;
-            this.bank=bank;this.person=person;this.sourceHint=source;this.destinationHint=destination;
+            this.bank=bank;this.person=person;this.sourceHint=source;this.destinationHint=destination;this.sourceAccount=sourceAccount;this.destinationAccount=destinationAccount;
             this.missing=Collections.unmodifiableList(missing);
         }
         public boolean readyForReview(){return missing.isEmpty() && kind!=Kind.UNKNOWN && amountToman!=null && bank.state!=MatchState.AMBIGUOUS && person.state!=MatchState.AMBIGUOUS;}
@@ -60,34 +62,67 @@ public final class VoiceCommandParser {
         String s=normalize(raw);
         Kind kind=detectKind(s);
         Amount amount=extractAmount(s);
-        Match bank=matchMention(s,bankNames);
-        Match person=matchMention(s,people);
-        String[] route=extractRoute(s);
+        String[] route=extractCommandEntities(s,kind);
+        Match source=matchMention(route[0],bankNames);
+        Match destination=matchMention(route[1],bankNames);
+        Match bank=source.state==MatchState.MATCHED?source:destination;
+        Match person=matchMention(route[2],people);
         ArrayList<String> missing=new ArrayList<>();
         if(kind==Kind.UNKNOWN)missing.add("نوع عملیات");
         if(amount.value==null)missing.add("مبلغ به تومان");
-        if(kind==Kind.TRANSFER && (route[0].isEmpty()||route[1].isEmpty()))missing.add("حساب مبدأ و مقصد انتقال");
-        if((kind==Kind.RECEIVABLE||kind==Kind.PAYABLE||kind==Kind.SETTLEMENT)&&person.state!=MatchState.MATCHED)missing.add("شخص یا فروشگاه طرف حساب");
-        if(bank.state==MatchState.AMBIGUOUS)missing.add("انتخاب بانک از میان موارد مشابه");
-        if(person.state==MatchState.AMBIGUOUS)missing.add("انتخاب شخص از میان موارد مشابه");
-        return new Result(raw,s,kind,amount.value,amount.text,bank,person,route[0],route[1],missing);
+        if(kind==Kind.PAY_PERSON){
+            if(source.state!=MatchState.MATCHED)missing.add(source.state==MatchState.AMBIGUOUS?"انتخاب حساب مبدأ":"انتخاب یا ایجاد حساب بانکی مبدأ");
+            if(person.state!=MatchState.MATCHED)missing.add(person.state==MatchState.AMBIGUOUS?"انتخاب شخص":"انتخاب یا ایجاد پرونده شخص");
+        } else if(kind==Kind.DEPOSIT){
+            if(destination.state!=MatchState.MATCHED)missing.add(destination.state==MatchState.AMBIGUOUS?"انتخاب حساب مقصد":"انتخاب یا ایجاد حساب بانکی مقصد");
+            missing.add("منبع وجه؛ درآمد جدید، وجه نقد یا حساب دیگر");
+        } else if(kind==Kind.TRANSFER){
+            if(source.state!=MatchState.MATCHED)missing.add("حساب مبدأ انتقال");
+            if(destination.state!=MatchState.MATCHED)missing.add("حساب مقصد انتقال");
+        } else if(kind==Kind.RECEIVABLE||kind==Kind.PAYABLE||kind==Kind.SETTLEMENT){
+            if(person.state!=MatchState.MATCHED)missing.add("شخص یا فروشگاه طرف حساب");
+        }
+        if(source.state==MatchState.AMBIGUOUS)missing.add("انتخاب حساب مبدأ از موارد مشابه");
+        if(destination.state==MatchState.AMBIGUOUS)missing.add("انتخاب حساب مقصد از موارد مشابه");
+        if(person.state==MatchState.AMBIGUOUS)missing.add("انتخاب شخص از موارد مشابه");
+        return new Result(raw,s,kind,amount.value,amount.text,bank,person,route[0],route[1],source,destination,missing);
     }
 
     private static Kind detectKind(String s){
-        boolean transfer=hasAny(s,"انتقال","کارت به کارت","جابجا کن","جابه جا کن","واریز به حساب","از حساب");
+        boolean payPerson=s.contains("از حساب") && hasAny(s,"برای") && hasAny(s,"واریز کن","پرداخت کن","بده");
+        boolean deposit=!s.contains("از حساب") && hasAny(s,"به حساب") && hasAny(s,"اضافه کن","افزایش بده","واریز کن");
         boolean settlement=hasAny(s,"تسویه","صاف کن","پس داد","پس بده","تسویه کن");
+        boolean transfer=hasAny(s,"انتقال بین حساب","از حساب به حساب","کارت به کارت","جابجا کن","جابه جا کن");
         boolean receivable=hasAny(s,"طلب دارم","باید بگیرم","بستانکارم","ازش طلب");
         boolean payable=hasAny(s,"بدهکارم","باید بدهم","باید پرداخت کنم","قرض گرفتم");
         boolean expense=hasAny(s,"خریدم","خرید کردم","پرداخت کردم","هزینه کردم","خرج کردم","برداشت کردم");
         boolean income=hasAny(s,"دریافت کردم","واریز شد","حقوق گرفتم","درآمد داشتم","به حسابم آمد","وصول کردم");
-        int count=(transfer?1:0)+(settlement?1:0)+(receivable?1:0)+(payable?1:0)+(expense?1:0)+(income?1:0);
+        int count=(payPerson?1:0)+(deposit?1:0)+(settlement?1:0)+(transfer?1:0)+(receivable?1:0)+(payable?1:0)+(expense?1:0)+(income?1:0);
         if(count!=1)return Kind.UNKNOWN;
-        if(transfer)return Kind.TRANSFER;
+        if(payPerson)return Kind.PAY_PERSON;
+        if(deposit)return Kind.DEPOSIT;
         if(settlement)return Kind.SETTLEMENT;
+        if(transfer)return Kind.TRANSFER;
         if(receivable)return Kind.RECEIVABLE;
         if(payable)return Kind.PAYABLE;
         if(expense)return Kind.EXPENSE;
         return Kind.INCOME;
+    }
+
+    // [0]=source account phrase, [1]=destination account phrase, [2]=person phrase.
+    private static String[] extractCommandEntities(String s,Kind kind){
+        String source="",destination="",person="";
+        if(kind==Kind.PAY_PERSON){
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("از\\s+حساب\\s+(.+?)\\s+برای\\s+(.+?)\\s+(?:واریز کن|پرداخت کن|بده)").matcher(s);
+            if(m.find()){source=m.group(1).trim();person=m.group(2).trim();}
+        } else if(kind==Kind.DEPOSIT){
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("به\\s+حساب\\s+(.+?)\\s+(?:اضافه کن|افزایش بده|واریز کن)").matcher(s);
+            if(m.find())destination=m.group(1).trim();
+        } else if(kind==Kind.TRANSFER){
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("از\\s+حساب\\s+(.+?)\\s+به\\s+حساب\\s+(.+?)(?:\\s|$)").matcher(s);
+            if(m.find()){source=m.group(1).trim();destination=m.group(2).trim();}
+        }
+        return new String[]{source,destination,person};
     }
 
     private static boolean hasAny(String s,String... terms){for(String t:terms)if(s.contains(normalize(t)))return true;return false;}
