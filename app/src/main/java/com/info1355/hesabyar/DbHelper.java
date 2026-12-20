@@ -58,6 +58,9 @@ public final class DbHelper extends SQLiteOpenHelper {
     // The owner explicitly approved a clean test-data reset for this rebuild.
     // Future schema changes must use non-destructive migrations from version 5 onward.
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
+        // The owner approved a one-time clean reset for schemas older than v5.
+        // Never repeat a destructive reset on later upgrades.
+        if(oldVersion>=5)return;
         db.execSQL("DROP TABLE IF EXISTS reminders");
         db.execSQL("DROP TABLE IF EXISTS budgets");
         db.execSQL("DROP TABLE IF EXISTS journal_lines");
