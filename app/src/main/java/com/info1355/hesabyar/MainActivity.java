@@ -284,7 +284,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                         "شرح: "+descriptionField.getText()+"\n"+
                         "حساب مبدأ: "+sourceField.getText()+"\n"+
                         "حساب مقصد: "+destinationField.getText()+"\n"+
-                        "پیام خطا: "+error+"\n"+
+                        "پیام خطا: "+debugError+"\n"+
                         "نتیجه: "+resultField.getText();
                 android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                 clipboard.setPrimaryClip(ClipData.newPlainText("گزارش صوتی حساب‌یار",report));
