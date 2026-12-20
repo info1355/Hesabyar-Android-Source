@@ -156,22 +156,170 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override public void onError(Exception e){voiceBusy=false;handler.post(()->alert("خطای میکروفون یا تشخیص گفتار: "+e.getMessage()));}
     @Override public void onTimeout(){voiceBusy=false;handler.post(()->{if(voiceStatus!=null)voiceStatus.setText("زمان شنود پایان یافت.");});}
     private void handleSpeech(String raw){
-        try{JSONObject o=new JSONObject(raw);String phrase=o.optString("text","").trim();if(phrase.isEmpty())return;stopVoice();confirmCommand(phrase);}
-        catch(Exception ignored){}
+        try{
+            JSONObject o=new JSONObject(raw);
+            String phrase=o.optString("text","").trim();
+            if(phrase.isEmpty())return;
+            stopVoice();
+            showVoiceDebugPanel(phrase);
+        }catch(Exception ignored){}
     }
-    private void confirmCommand(String phrase){
-        String p=phrase.replace("ي","ی").replace("ك","ک");
+
+    private String normalizeVoiceText(String phrase){
+        String s=phrase.replace("ي","ی").replace("ك","ک").replace("‌"," ").trim();
+        StringBuilder out=new StringBuilder();
+        for(char ch:s.toCharArray()){
+            if(ch>='۰'&&ch<='۹')out.append((char)('0'+ch-'۰'));
+            else if(ch>='٠'&&ch<='٩')out.append((char)('0'+ch-'٠'));
+            else out.append(ch);
+        }
+        return s+"\n"+out.toString();
+    }
+
+    private String debugKind(String p){
+        if(p.contains("انتقال"))return "انتقال";
         boolean expense=p.contains("هزینه")||p.contains("خرید")||p.contains("پرداخت");
         boolean income=p.contains("درآمد")||p.contains("حقوق")||p.contains("دریافت");
-        if(!expense&&!income){alert("فرمان تشخیص داده شد، اما نوع آن مشخص نیست. برای ثبت، واژه هزینه یا درآمد را واضح بیان کنید.");return;}
-        try{
-            long amount=parseDigits(p);
-            final long value=amount;final String kind=expense?"EXPENSE":"INCOME";
-            new AlertDialog.Builder(this).setTitle("تأیید فرمان صوتی").setMessage("متن تشخیص‌داده‌شده:\n"+phrase+"\n\nنوع: "+(expense?"هزینه":"درآمد")+"\nمبلغ: "+nf.format(value)+" تومان\n\nاین عملیات پس از تأیید ثبت می‌شود.").setNegativeButton("لغو",null).setPositiveButton("تأیید و ثبت",(d,w)->{
-                try{long cash=firstAccount("ASSET"),other=firstAccount(expense?"EXPENSE":"INCOME");if(cash<0||other<0)throw new Exception("حساب پیش‌فرض موجود نیست");if(expense)repo.post(kind,value,"ثبت صوتی: "+phrase,other,cash,null);else repo.post(kind,value,"ثبت صوتی: "+phrase,cash,other,null);showHome();}catch(Exception e){alert(e.getMessage());}
-            }).show();
-        }catch(Exception e){alert("مبلغ فرمان واضح نیست. نمونه: «هزینه ۲۰۰۰۰۰ تومان خرید»");}
+        if(expense&&income)return "نامشخص؛ هم‌زمان نشانه هزینه و درآمد وجود دارد";
+        if(expense)return "هزینه";
+        if(income)return "درآمد";
+        return "نامشخص";
     }
+
+    private EditText debugInput(String value,int lines){
+        EditText e=new EditText(this);
+        e.setText(value==null?"":value);
+        e.setSingleLine(lines==1);
+        e.setMinLines(lines);
+        e.setGravity(Gravity.RIGHT|Gravity.TOP);
+        e.setTextDirection(View.TEXT_DIRECTION_RTL);
+        e.setTextSize(14);
+        e.setPadding(dp(10),dp(8),dp(10),dp(8));
+        e.setBackground(shape(0xfff1f5f2,12));
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|(lines>1?android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE:0));
+        return e;
+    }
+
+    private EditText addDebugField(LinearLayout panel,String label,String value,int lines){
+        panel.addView(text(label,13,0xff245447,true));
+        EditText e=debugInput(value,lines);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin=dp(8);
+        panel.addView(e,lp);
+        return e;
+    }
+
+    private String firstAccountName(String type){
+        Cursor c=repo.read().rawQuery("SELECT name FROM accounts WHERE active=1 AND type=? ORDER BY id LIMIT 1",new String[]{type});
+        String name=c.moveToFirst()?c.getString(0):"حسابی پیدا نشد";
+        c.close();
+        return name;
+    }
+
+    private long accountIdByName(String name,String type){
+        Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=? AND name=? LIMIT 1",new String[]{type,name.trim()});
+        long id=c.moveToFirst()?c.getLong(0):-1;
+        c.close();
+        return id;
+    }
+
+    private void showVoiceDebugPanel(String phrase){
+        String normalized=normalizeVoiceText(phrase).substring(normalizeVoiceText(phrase).indexOf("\\n")+1);
+        String kind=debugKind(normalized);
+        String amount="";
+        String amountStatus="ناموفق";
+        try{amount=String.valueOf(parseDigits(normalized));amountStatus="موفق";}catch(Exception ignored){}
+        String description=normalized
+                .replace("هزینه","").replace("درآمد","").replace("حقوق","")
+                .replace("خرید","").replace("پرداخت","").replace("دریافت","")
+                .replace("انتقال","").replace("تومان","").trim();
+        if(description.isEmpty())description="شرح مشخصی استخراج نشد";
+        boolean expense="هزینه".equals(kind);
+        boolean income="درآمد".equals(kind);
+        String sourceName=(expense||income)?firstAccountName("ASSET"):"شناسایی نشده";
+        String destinationName=expense?firstAccountName("EXPENSE"):(income?firstAccountName("INCOME"):"شناسایی نشده");
+        String error="";
+        if("نامشخص".equals(kind)||kind.startsWith("نامشخص"))error="نوع عملیات از متن فرمان قابل تشخیص نیست.";
+        else if("انتقال".equals(kind))error="فرمان انتقال در پردازشگر صوتی فعلی پشتیبانی نمی‌شود.";
+        if(amount.isEmpty())error+=(error.isEmpty()?"":"\n")+"مبلغ از فرمان استخراج نشد.";
+        String result=error.isEmpty()?"اطلاعات اولیه استخراج شد؛ برای ثبت، تأیید کاربر لازم است.":"ثبت مجاز نیست؛ ابتدا فیلدهای ناموفق را اصلاح کنید.";
+
+        LinearLayout panel=column();
+        panel.setPadding(dp(12),dp(8),dp(12),dp(8));
+        panel.setBackgroundColor(Color.WHITE);
+        panel.addView(text("گزارش تشخیص فرمان صوتی",19,0xff145343,true));
+        panel.addView(text("مقادیر قابل ویرایش هستند. متن خام را برای بررسی دقیق حفظ کنید.",12,0xff65776f,false));
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout fields=column();
+        EditText rawField=addDebugField(fields,"۱. متن خام شنیده‌شده",phrase,3);
+        EditText normalizedField=addDebugField(fields,"۲. متن نرمال‌شده",normalized,3);
+        EditText kindField=addDebugField(fields,"۳. نوع عملیات",kind,1);
+        EditText amountField=addDebugField(fields,"۴. مبلغ (تومان)",amount,1);
+        EditText descriptionField=addDebugField(fields,"۵. شرح تراکنش",description,2);
+        EditText sourceField=addDebugField(fields,"۶. حساب مبدأ / پرداخت",sourceName,1);
+        EditText destinationField=addDebugField(fields,"۷. حساب مقصد / مقابل",destinationName,1);
+        addDebugField(fields,"۸. وضعیت استخراج نوع عملیات",("نامشخص".equals(kind)||kind.startsWith("نامشخص")||"انتقال".equals(kind))?"ناموفق":"موفق",1).setEnabled(false);
+        addDebugField(fields,"وضعیت استخراج مبلغ",amountStatus,1).setEnabled(false);
+        addDebugField(fields,"وضعیت استخراج شرح",description.isEmpty()?"ناموفق":"نیازمند بازبینی",1).setEnabled(false);
+        addDebugField(fields,"۹. پیام خطا",error.isEmpty()?"بدون خطا":error,2).setEnabled(false);
+        EditText resultField=addDebugField(fields,"۱۰. نتیجه پردازش",result,2);
+        resultField.setEnabled(false);
+        scroll.addView(fields);
+        panel.addView(scroll,new LinearLayout.LayoutParams(-1,dp(440)));
+
+        AlertDialog dialog=new AlertDialog.Builder(this)
+                .setView(panel)
+                .setNegativeButton("بستن",null)
+                .setNeutralButton("کپی گزارش",null)
+                .setPositiveButton("تأیید و ثبت",null)
+                .create();
+        dialog.setOnShowListener(v->{
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view->{
+                String report="گزارش تشخیص فرمان صوتی\n"+
+                        "متن خام: "+rawField.getText()+"\n"+
+                        "متن نرمال‌شده: "+normalizedField.getText()+"\n"+
+                        "نوع عملیات: "+kindField.getText()+"\n"+
+                        "مبلغ تومان: "+amountField.getText()+"\n"+
+                        "شرح: "+descriptionField.getText()+"\n"+
+                        "حساب مبدأ: "+sourceField.getText()+"\n"+
+                        "حساب مقصد: "+destinationField.getText()+"\n"+
+                        "پیام خطا: "+error+"\n"+
+                        "نتیجه: "+resultField.getText();
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("گزارش صوتی حساب‌یار",report));
+                Toast.makeText(this,"گزارش عیب‌یابی کپی شد.",Toast.LENGTH_SHORT).show();
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+                try{
+                    String selectedKind=kindField.getText().toString().trim();
+                    boolean isExpense=selectedKind.equals("هزینه");
+                    boolean isIncome=selectedKind.equals("درآمد");
+                    if(!isExpense&&!isIncome){
+                        alert("نوع عملیات معتبر نیست. برای انتقال فعلاً از فرم ثبت دستی استفاده کنید.");
+                        return;
+                    }
+                    long value=parseDigits(amountField.getText().toString());
+                    if(value<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد.");
+                    String desc=descriptionField.getText().toString().trim();
+                    if(desc.isEmpty()||desc.equals("شرح مشخصی استخراج نشد"))desc="ثبت صوتی: "+rawField.getText().toString().trim();
+                    String sourceType="ASSET";
+                    String destinationType=isExpense?"EXPENSE":"INCOME";
+                    long sourceId=accountIdByName(sourceField.getText().toString(),sourceType);
+                    long destinationId=accountIdByName(destinationField.getText().toString(),destinationType);
+                    if(sourceId<0)sourceId=firstAccount(sourceType);
+                    if(destinationId<0)destinationId=firstAccount(destinationType);
+                    if(sourceId<0||destinationId<0)throw new Exception("حساب مبدأ یا مقصد معتبر پیدا نشد.");
+                    repo.post(isExpense?"EXPENSE":"INCOME",value,desc,
+                            isExpense?destinationId:sourceId,
+                            isExpense?sourceId:destinationId,null);
+                    dialog.dismiss();
+                    showHome();
+                }catch(Exception ex){alert("ثبت انجام نشد: "+ex.getMessage());}
+            });
+        });
+        dialog.show();
+    }
+
     private long firstAccount(String type){Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=? ORDER BY id LIMIT 1",new String[]{type});long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;}
     private void alert(String s){new AlertDialog.Builder(this).setMessage(s==null?"خطای نامشخص":s).setPositiveButton("باشه",null).show();}
     private void deleteTree(File f){if(f.isDirectory()){File[] a=f.listFiles();if(a!=null)for(File x:a)deleteTree(x);}f.delete();}
