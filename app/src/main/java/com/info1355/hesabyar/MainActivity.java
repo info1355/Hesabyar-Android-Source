@@ -336,11 +336,44 @@ public class MainActivity extends Activity implements RecognitionListener {
                 if(parsed.kind==VoiceCommandParser.Kind.DEPOSIT && parsed.destinationAccount.state==VoiceCommandParser.MatchState.MATCHED){
                     dialog.dismiss();showDepositSourceDialog(parsed.amountToman,parsed.destinationAccount.value);return;
                 }
+                if(parsed.kind==VoiceCommandParser.Kind.PAY_PERSON && parsed.sourceAccount.state==VoiceCommandParser.MatchState.MATCHED && parsed.person.state==VoiceCommandParser.MatchState.MATCHED){
+                    dialog.dismiss();showPayPersonConfirmation(parsed.amountToman,parsed.sourceAccount.value,parsed.person.value);return;
+                }
                 alert("برای این فرمان، مورد جدیدی برای ثبت خودکار شناسایی نشد. ابتدا ابهام‌ها باید از طریق فرم مربوطه برطرف شوند.");
             });
         });
         dialog.show();
     }
+    private long contactIdByName(String name){
+        Cursor c=repo.read().rawQuery("SELECT id FROM contacts WHERE name=? COLLATE NOCASE ORDER BY id LIMIT 2",new String[]{name});
+        long id=-1;if(c.moveToFirst()){id=c.getLong(0);if(c.moveToNext())id=-2;}c.close();return id;
+    }
+    private void showPayPersonConfirmation(Long amount,String bankName,String personName){
+        if(amount==null||amount<=0){alert("مبلغ معتبر تشخیص داده نشد.");return;}
+        long bankId=accountIdByName(bankName,"ASSET");
+        long contactId=contactIdByName(personName);
+        if(bankId<0){alert("حساب بانکی مبدأ پیدا نشد؛ لطفاً حساب را دوباره بررسی کنید.");return;}
+        if(contactId==-2){alert("چند پرونده با این نام وجود دارد؛ انتخاب شخص باید دقیق‌تر شود.");return;}
+        if(contactId<0){alert("پرونده شخص پیدا نشد؛ ابتدا آن را ثبت کنید.");return;}
+        long payableId=repo.contactAccountId(contactId,"PAYABLE");
+        if(payableId<0){alert("حساب بستانکاری این شخص در سیستم پیدا نشد.");return;}
+        long outstanding=repo.balance(payableId);
+        if(outstanding<amount){
+            alert("مانده بدهی ثبت‌شده به "+personName+" برابر "+nf.format(outstanding)+" تومان است. مبلغ فرمان "+nf.format(amount)+" تومان است. برای جلوگیری از ثبت اشتباه، پرداخت بیشتر از مانده بدهی مجاز نیست.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("تأیید پرداخت صوتی")
+            .setMessage("برداشت از حساب: "+bankName+"\nپرداخت به بستانکار: "+personName+"\nمبلغ: "+nf.format(amount)+" تومان\nمانده بدهی پیش از پرداخت: "+nf.format(outstanding)+" تومان\n\nپس از تأیید، بدهی به این شخص کاهش می‌یابد.")
+            .setNegativeButton("بازگشت",null)
+            .setPositiveButton("تأیید و ثبت",(d,w)->{
+                try{
+                    repo.postPayableSettlement(amount,"پرداخت صوتی به "+personName+" از "+bankName,payableId,bankId,contactId);
+                    showHome();
+                }catch(Exception ex){alert("ثبت پرداخت انجام نشد: "+ex.getMessage());}
+            }).show();
+    }
+
     private void showDepositSourceDialog(Long amount,String destinationName){
         if(amount==null||amount<=0){alert("مبلغ معتبر برای ثبت وجود ندارد.");return;}
         new AlertDialog.Builder(this).setTitle("منبع وجه را مشخص کنید")
