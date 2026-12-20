@@ -100,6 +100,8 @@ public final class VoiceCommandParser {
         while(m.find()){
             try{
                 String digits=m.group(1).replace(",","").replace(".","");
+                // Long numeric strings are commonly phone/card/account identifiers, not amounts.
+                if(digits.length()>9)continue;
                 long n=Long.parseLong(digits);
                 String unit=m.group(2);
                 if("هزار".equals(unit))n=Math.multiplyExact(n,1000L);
