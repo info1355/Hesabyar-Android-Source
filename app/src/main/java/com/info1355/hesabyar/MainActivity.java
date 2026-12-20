@@ -180,7 +180,30 @@ public class MainActivity extends Activity implements RecognitionListener {
         type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));body.addView(name);body.addView(type);
         body.addView(button("افزودن حساب",()->{try{String[] values={"ASSET","LIABILITY","INCOME","EXPENSE","EQUITY"};repo.addAccount(name.getText().toString(),values[type.getSelectedItemPosition()],"TOMAN",0);showAccounts();}catch(Exception e){alert(e.getMessage());}}));
     }
-    private void showContacts(){shell("اشخاص و فروشگاه‌ها");EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);body.addView(name);body.addView(phone);body.addView(card);body.addView(address);body.addView(button("ذخیره",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));}
+    private void showContacts(){
+        shell("اشخاص، بدهکاران و بستانکاران");
+        body.addView(text("ثبت شخص یا فروشگاه",18,0xff145343,true));
+        EditText name=field("نام شخص یا فروشگاه",1),phone=field("تلفن",3),card=field("شماره کارت",3),address=field("نشانی",1);
+        body.addView(name);body.addView(phone);body.addView(card);body.addView(address);
+        body.addView(button("ذخیره شخص",()->{try{repo.addContact(name.getText().toString(),phone.getText().toString(),card.getText().toString(),address.getText().toString());showContacts();}catch(Exception e){alert(e.getMessage());}}));
+        addGap();
+        long receivable=repo.sumCounterparty("RECEIVABLE"),payable=repo.sumCounterparty("PAYABLE");
+        body.addView(metricCard("مجموع بدهکاران به شما (طلب)",receivable,0xff087eaa));
+        body.addView(metricCard("مجموع بستانکاران شما (بدهی)",payable,0xffb45309));
+        body.addView(text("دفتر اشخاص و مانده حساب",18,0xff145343,true));
+        Cursor people=repo.read().rawQuery("SELECT id,name FROM contacts ORDER BY name COLLATE NOCASE",null);
+        while(people.moveToNext()){
+            long id=people.getLong(0);String personName=people.getString(1);
+            long receivableId=repo.contactAccountId(id,"RECEIVABLE"),payableId=repo.contactAccountId(id,"PAYABLE");
+            long r=receivableId<0?0:repo.balance(receivableId),p=payableId<0?0:repo.balance(payableId);
+            LinearLayout row=card();row.addView(text(personName,16,0xff203b34,true));
+            row.addView(text("بدهکار به شما: "+nf.format(r)+" تومان",14,0xff087eaa,true));
+            row.addView(text("بستانکار شما: "+nf.format(p)+" تومان",14,0xffb45309,true));
+            row.addView(text("قرض پرداختیِ باقی‌مانده در طلب‌ها محاسبه می‌شود؛ تسویه آن باید جداگانه ثبت شود.",11,0xff65776f,false));
+            body.addView(row);addGap();
+        }
+        people.close();
+    }
     private void startVoice(){
         if(voiceBusy){stopVoice();return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_REQUEST);return;}
@@ -327,7 +350,11 @@ public class MainActivity extends Activity implements RecognitionListener {
                 String src=spinnerValue(source),dst=spinnerValue(destination),who=spinnerValue(person);
                 if(current.kind==VoiceCommandParser.Kind.PAY_PERSON){
                     if(src.isEmpty()||who.isEmpty()){alert("حساب مبدأ و شخص را از فهرست انتخاب کنید یا با دکمه‌های ثبت جدید بسازید.");return;}
-                    dialog.dismiss();showPayPersonConfirmation(amountValue,src,who);return;
+                    dialog.dismiss();
+                    String normalizedCommand=VoiceCommandParser.normalize(command.getText().toString());
+                    if(normalizedCommand.contains("قرض"))showLoanGivenConfirmation(amountValue,src,who);
+                    else showPayPersonConfirmation(amountValue,src,who);
+                    return;
                 }
                 if(current.kind==VoiceCommandParser.Kind.DEPOSIT){
                     if(dst.isEmpty()){alert("حساب مقصد را انتخاب کنید یا حساب جدید بسازید.");return;}
@@ -382,6 +409,26 @@ public class MainActivity extends Activity implements RecognitionListener {
         Cursor c=repo.read().rawQuery("SELECT id FROM contacts WHERE name=? COLLATE NOCASE ORDER BY id LIMIT 2",new String[]{name});
         long id=-1;if(c.moveToFirst()){id=c.getLong(0);if(c.moveToNext())id=-2;}c.close();return id;
     }
+    private void showLoanGivenConfirmation(Long amount,String bankName,String personName){
+        if(amount==null||amount<=0){alert("مبلغ معتبر تشخیص داده نشد.");return;}
+        long bankId=accountIdByName(bankName,"ASSET");
+        long contactId=contactIdByName(personName);
+        if(bankId<0){alert("حساب بانکی مبدأ پیدا نشد؛ لطفاً حساب را بررسی کنید.");return;}
+        if(contactId<0){alert(contactId==-2?"چند پرونده با این نام وجود دارد؛ شخص را دقیق‌تر انتخاب کنید.":"پرونده شخص پیدا نشد؛ ابتدا آن را ثبت کنید.");return;}
+        long receivableId=repo.contactAccountId(contactId,"RECEIVABLE");
+        if(receivableId<0){alert("حساب طلب این شخص پیدا نشد.");return;}
+        new AlertDialog.Builder(this)
+            .setTitle("تأیید پرداخت قرض")
+            .setMessage("برداشت از حساب: "+bankName+"\\nقرض‌گیرنده: "+personName+"\\nمبلغ: "+nf.format(amount)+" تومان\\n\\nپس از تأیید، موجودی بانک کاهش و طلب شما از این شخص افزایش می‌یابد. بدهی قبلی او تغییر نمی‌کند.")
+            .setNegativeButton("بازگشت",null)
+            .setPositiveButton("تأیید و ثبت قرض",(d,w)->{
+                try{
+                    repo.postLoanGiven(amount,"قرض پرداختی به "+personName+" از "+bankName,receivableId,bankId,contactId);
+                    showHome();
+                }catch(Exception ex){alert("ثبت قرض انجام نشد: "+ex.getMessage());}
+            }).show();
+    }
+
     private void showPayPersonConfirmation(Long amount,String bankName,String personName){
         if(amount==null||amount<=0){alert("مبلغ معتبر تشخیص داده نشد.");return;}
         long bankId=accountIdByName(bankName,"ASSET");
