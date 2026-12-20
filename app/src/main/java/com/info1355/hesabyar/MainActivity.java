@@ -367,13 +367,12 @@ public class MainActivity extends Activity implements RecognitionListener {
                             }).show();
                     }else{
                         ArrayList<String> names=voiceBankNames();
-                        ArrayList<Long> ids=new ArrayList<>();
-                        Cursor cur=repo.read().rawQuery("SELECT a.id FROM accounts a JOIN bank_details b ON b.account_id=a.id WHERE a.active=1 AND a.name<>? ORDER BY a.id",new String[]{destinationName});
-                        while(cur.moveToNext())ids.add(cur.getLong(0));cur.close();
-                        if(names.isEmpty()||ids.isEmpty())throw new IllegalArgumentException("حساب بانکی دیگری برای انتقال ثبت نشده است.");
+                        names.remove(destinationName);
+                        if(names.isEmpty())throw new IllegalArgumentException("حساب بانکی دیگری برای انتقال ثبت نشده است.");
                         String[] labels=names.toArray(new String[0]);
                         new AlertDialog.Builder(this).setTitle("حساب مبدأ را انتخاب کنید").setItems(labels,(x,index)->{
-                            long sourceId=ids.get(index);
+                            long sourceId=accountIdByName(labels[index],"ASSET");
+                            if(sourceId<0){alert("حساب مبدأ پیدا نشد.");return;}
                             new AlertDialog.Builder(this).setMessage("انتقال "+nf.format(amount)+" تومان از "+labels[index]+" به "+destinationName+" ثبت شود؟")
                                 .setNegativeButton("بازگشت",null).setPositiveButton("تأیید و ثبت",(z,w)->{
                                     try{repo.post("TRANSFER",amount,"انتقال صوتی از "+labels[index]+" به "+destinationName,destinationId,sourceId,null);showHome();}
