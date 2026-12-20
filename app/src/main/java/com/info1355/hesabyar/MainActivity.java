@@ -158,7 +158,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         while(recent.moveToNext()){
             long entryId=recent.getLong(0);String description=recent.getString(2),kind=recent.getString(3);long date=recent.getLong(1);
             LinearLayout row=card();row.addView(text(description,15,0xff203b34,true));
-            row.addView(text(kind+" • "+new java.text.SimpleDateFormat("yyyy/MM/dd",new Locale("fa","IR")).format(new Date(date)),12,0xff61766d,false));
+            row.addView(text(kind+" • "+JalaliDate.format(new Date(date)),12,0xff61766d,false));
             if("INCOME".equals(kind)||"EXPENSE".equals(kind)||"TRANSFER".equals(kind)){
                 row.addView(button("حذف تراکنش",()->new AlertDialog.Builder(this).setTitle("حذف تراکنش").setMessage("این تراکنش حذف شود؟ موجودی حساب‌ها پس از حذف دوباره محاسبه خواهد شد.").setNegativeButton("انصراف",null).setPositiveButton("حذف",(d,w)->{try{repo.deleteEntry(entryId);showReports();}catch(Exception ex){alert(ex.getMessage());}}).show()));
             }
