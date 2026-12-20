@@ -29,12 +29,13 @@ public final class VoiceCommandParser {
         public final Match person;
         public final String sourceHint;
         public final String destinationHint;
+        public final String personHint;
         public final Match sourceAccount;
         public final Match destinationAccount;
         public final List<String> missing;
-        Result(String raw,String normalized,Kind kind,Long amount,String amountText,Match bank,Match person,String source,String destination,Match sourceAccount,Match destinationAccount,List<String> missing){
+        Result(String raw,String normalized,Kind kind,Long amount,String amountText,Match bank,Match person,String source,String destination,String personHint,Match sourceAccount,Match destinationAccount,List<String> missing){
             this.raw=raw;this.normalized=normalized;this.kind=kind;this.amountToman=amount;this.amountText=amountText;
-            this.bank=bank;this.person=person;this.sourceHint=source;this.destinationHint=destination;this.sourceAccount=sourceAccount;this.destinationAccount=destinationAccount;
+            this.bank=bank;this.person=person;this.sourceHint=source;this.destinationHint=destination;this.personHint=personHint;this.sourceAccount=sourceAccount;this.destinationAccount=destinationAccount;
             this.missing=Collections.unmodifiableList(missing);
         }
         public boolean readyForReview(){return missing.isEmpty() && kind!=Kind.UNKNOWN && amountToman!=null && bank.state!=MatchState.AMBIGUOUS && person.state!=MatchState.AMBIGUOUS;}
@@ -85,7 +86,7 @@ public final class VoiceCommandParser {
         if(source.state==MatchState.AMBIGUOUS)missing.add("انتخاب حساب مبدأ از موارد مشابه");
         if(destination.state==MatchState.AMBIGUOUS)missing.add("انتخاب حساب مقصد از موارد مشابه");
         if(person.state==MatchState.AMBIGUOUS)missing.add("انتخاب شخص از موارد مشابه");
-        return new Result(raw,s,kind,amount.value,amount.text,bank,person,route[0],route[1],source,destination,missing);
+        return new Result(raw,s,kind,amount.value,amount.text,bank,person,route[0],route[1],route[2],source,destination,missing);
     }
 
     private static Kind detectKind(String s){
