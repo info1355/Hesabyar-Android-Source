@@ -224,7 +224,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void showVoiceDebugPanel(String phrase){
-        String normalized=normalizeVoiceText(phrase).substring(normalizeVoiceText(phrase).indexOf("\\n")+1);
+        String normalized=normalizeVoiceText(phrase).substring(normalizeVoiceText(phrase).lastIndexOf('\n')+1);
         String kind=debugKind(normalized);
         String amount="";
         String amountStatus="ناموفق";
