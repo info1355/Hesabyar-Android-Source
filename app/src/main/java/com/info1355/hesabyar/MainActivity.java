@@ -36,6 +36,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private SpeechService speechService;
     private TextView voiceStatus;
     private boolean voiceBusy=false;
+    private boolean speechResultHandled=false;
 
     @Override public void onCreate(Bundle b){super.onCreate(b);repo=new LedgerRepository(this);showHome();}
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
@@ -79,11 +80,15 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void fillAccounts(Spinner s,String type){ArrayList<String> names=new ArrayList<>();Cursor c=repo.read().rawQuery("SELECT name FROM accounts WHERE active=1 AND type=? ORDER BY id",new String[]{type});while(c.moveToNext())names.add(c.getString(0));c.close();s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names));}
     private long selectedId(Spinner s,String type){Cursor c=repo.read().rawQuery("SELECT id FROM accounts WHERE active=1 AND type=? ORDER BY id LIMIT 1 OFFSET "+s.getSelectedItemPosition(),new String[]{type});long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;}
     private long parseDigits(String s){
-        StringBuilder digits=new StringBuilder();
-        for(char ch:s.toCharArray()){if(ch>='۰'&&ch<='۹')digits.append((char)('0'+ch-'۰'));else if(ch>='٠'&&ch<='٩')digits.append((char)('0'+ch-'٠'));else if(Character.isDigit(ch))digits.append(ch);}
-        if(digits.length()>0){long n=Long.parseLong(digits.toString());if(n>0)return n;}
-        String normalized=s.replace("ي","ی").replace("ك","ک").replace("‌"," ").replace("و"," ");
-        String[] words=normalized.split("\\s+");
+        if(s==null||s.trim().isEmpty())throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");
+        String normalized=s.replace("ي","ی").replace("ك","ک").replace("‌"," ")
+                .replace("٬","").replace(",","").replace("،"," ");
+        StringBuilder converted=new StringBuilder();
+        for(char ch:normalized.toCharArray()){
+            if(ch>='۰'&&ch<='۹')converted.append((char)('0'+ch-'۰'));
+            else if(ch>='٠'&&ch<='٩')converted.append((char)('0'+ch-'٠'));
+            else converted.append(ch);
+        }
         java.util.Map<String,Long> values=new java.util.HashMap<>();
         String[] units={"صفر","یک","دو","سه","چهار","پنج","شش","هفت","هشت","نه","ده","یازده","دوازده","سیزده","چهارده","پانزده","شانزده","هفده","هجده","نوزده"};
         for(int i=0;i<units.length;i++)values.put(units[i],(long)i);
@@ -92,10 +97,29 @@ public class MainActivity extends Activity implements RecognitionListener {
         String[] hundreds={"صد","دویست","سیصد","چهارصد","پانصد","ششصد","هفتصد","هشتصد","نهصد"};
         for(int i=0;i<hundreds.length;i++)values.put(hundreds[i],(long)((i+1)*100));
         long total=0,group=0;
-        for(String word:words){Long v=values.get(word);if(v!=null){group+=v;continue;}
-            if("هزار".equals(word)||"میلیون".equals(word)||"میلیارد".equals(word)){long multiplier="هزار".equals(word)?1000L:("میلیون".equals(word)?1000000L:1000000000L);total+=Math.max(group,1)*multiplier;group=0;}
+        String[] words=converted.toString().split("\\s+");
+        try{
+            for(String raw:words){
+                String word=raw.replaceAll("^[^0-9\\u0600-\\u06FF]+|[^0-9\\u0600-\\u06FF]+$","");
+                if(word.isEmpty()||"و".equals(word)||"تومان".equals(word)||"هزار تومان".equals(word))continue;
+                if(word.matches("[0-9]+")){group=Math.addExact(group,Long.parseLong(word));continue;}
+                Long value=values.get(word);
+                if(value!=null){group=Math.addExact(group,value);continue;}
+                long multiplier=0;
+                if("هزار".equals(word))multiplier=1000L;
+                else if("میلیون".equals(word))multiplier=1000000L;
+                else if("میلیارد".equals(word))multiplier=1000000000L;
+                if(multiplier>0){
+                    total=Math.addExact(total,Math.multiplyExact(Math.max(group,1L),multiplier));
+                    group=0;
+                }
+            }
+            long result=Math.addExact(total,group);
+            if(result<=0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");
+            return result;
+        }catch(NumberFormatException|ArithmeticException ex){
+            throw new IllegalArgumentException("مبلغ واردشده معتبر یا در محدوده مجاز نیست.");
         }
-        long result=total+group;if(result<=0)throw new IllegalArgumentException("مبلغ در فرمان پیدا نشد");return result;
     }
     private void showReports(){
         shell("گزارش‌های مالی");
@@ -146,7 +170,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         });
     }
     private void startRecognizer(File dir){
-        try{if(speechModel==null)speechModel=new Model(dir.getAbsolutePath());Recognizer rec=new Recognizer(speechModel,16000.0f);speechService=new SpeechService(rec,16000.0f);speechService.startListening(this);voiceBusy=true;if(voiceStatus!=null)voiceStatus.setText("در حال شنیدن… فرمان را واضح بیان کنید.");}
+        try{if(speechModel==null)speechModel=new Model(dir.getAbsolutePath());Recognizer rec=new Recognizer(speechModel,16000.0f);speechService=new SpeechService(rec,16000.0f);speechResultHandled=false;speechService.startListening(this);voiceBusy=true;if(voiceStatus!=null)voiceStatus.setText("در حال شنیدن… فرمان را واضح بیان کنید.");}
         catch(Exception e){alert("راه‌اندازی تشخیص گفتار ناموفق بود: "+e.getMessage());}
     }
     private void stopVoice(){if(speechService!=null){speechService.stop();speechService.shutdown();speechService=null;}voiceBusy=false;if(voiceStatus!=null)voiceStatus.setText("شنود متوقف شد.");}
@@ -159,7 +183,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         try{
             JSONObject o=new JSONObject(raw);
             String phrase=o.optString("text","").trim();
-            if(phrase.isEmpty())return;
+            if(phrase.isEmpty()||speechResultHandled)return;
+            speechResultHandled=true;
             stopVoice();
             showVoiceDebugPanel(phrase);
         }catch(Exception ignored){}
