@@ -175,7 +175,8 @@ public final class VoiceCommandParser {
     private static long scale(String w){if("هزار".equals(w))return 1000;if("میلیون".equals(w))return 1000000;if("میلیارد".equals(w))return 1000000000;return 0;}
 
     private static Match matchMention(String sentence,List<String> known){
-        if(known==null||known.isEmpty())return new Match(MatchState.NOT_MENTIONED,"",Collections.<String>emptyList());
+        if(sentence==null||sentence.trim().isEmpty())return new Match(MatchState.NOT_MENTIONED,"",Collections.<String>emptyList());
+        if(known==null||known.isEmpty())return new Match(MatchState.NOT_FOUND,"",Collections.<String>emptyList());
         ArrayList<String> hits=new ArrayList<>();
         for(String item:known){
             if(item==null||item.trim().isEmpty())continue;
