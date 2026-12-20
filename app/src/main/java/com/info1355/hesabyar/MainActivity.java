@@ -294,56 +294,90 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
     private void showVoiceDebugPanel(String phrase){
         VoiceCommandParser.Result parsed=VoiceCommandParser.parse(phrase,voiceBankNames(),voicePeopleNames());
-        String kindLabel;
-        switch(parsed.kind){
-            case PAY_PERSON: kindLabel="پرداخت به شخص / تسویه بدهی";break;
-            case DEPOSIT: kindLabel="افزایش موجودی حساب";break;
-            case TRANSFER: kindLabel="انتقال بین حساب‌ها";break;
-            case INCOME: kindLabel="درآمد";break;
-            case EXPENSE: kindLabel="هزینه";break;
-            case RECEIVABLE: kindLabel="ثبت طلب";break;
-            case PAYABLE: kindLabel="ثبت بدهی";break;
-            case SETTLEMENT: kindLabel="تسویه";break;
-            default: kindLabel="نامشخص";
-        }
         LinearLayout panel=column();panel.setPadding(dp(12),dp(8),dp(12),dp(8));panel.setBackgroundColor(Color.WHITE);
-        panel.addView(text("تحلیل فرمان صوتی فارسی",19,0xff145343,true));
-        panel.addView(text("این مرحله فقط فرمان را تحلیل می‌کند؛ هیچ سند مالی بدون تکمیل اطلاعات و تأیید شما ثبت نمی‌شود.",12,0xff65776f,false));
-        panel.addView(text("متن شنیده‌شده: "+phrase,14,0xff203b34,true));
-        panel.addView(text("نوع عملیات: "+kindLabel,15,0xff145343,true));
-        panel.addView(text("مبلغ: "+(parsed.amountToman==null?"تشخیص داده نشد":nf.format(parsed.amountToman)+" تومان"),16,0xff145343,true));
-        panel.addView(text("حساب مبدأ: "+(parsed.sourceHint.isEmpty()?"در فرمان مشخص نشده":parsed.sourceHint),14,0xff203b34,false));
-        panel.addView(text("حساب مقصد: "+(parsed.destinationHint.isEmpty()?"در فرمان مشخص نشده":parsed.destinationHint),14,0xff203b34,false));
-        panel.addView(text("شخص: "+(parsed.person.value.isEmpty()?(parsed.person.state==VoiceCommandParser.MatchState.NOT_FOUND?"در پرونده‌ها ثبت نشده":"در فرمان مشخص نشده"):parsed.person.value),14,0xff203b34,false));
-        if(!parsed.missing.isEmpty()){
-            panel.addView(text("موارد نیازمند تکمیل:",14,0xffa34b16,true));
-            for(String item:parsed.missing)panel.addView(text("• "+item,13,0xff8a4b20,false));
-        }else panel.addView(text("اطلاعات اولیه شناسایی شد؛ بررسی حسابداری و تأیید نهایی هنوز لازم است.",13,0xff176b57,true));
+        panel.addView(text("مدیر فرمان صوتی — بازبینی و ویرایش",19,0xff145343,true));
+        panel.addView(text("متن فرمان قابل ویرایش است. حساب‌ها و اشخاص ثبت‌شده را از فهرست انتخاب کنید؛ اگر موردی وجود ندارد، از دکمه ثبت جدید استفاده کنید.",13,0xff65776f,false));
+        EditText command=field("متن فرمان را اصلاح کنید",1);command.setSingleLine(false);command.setMinLines(2);command.setText(phrase);panel.addView(command);
+        panel.addView(text("نوع عملیات: "+voiceKindLabel(parsed.kind),14,0xff145343,true));
+        EditText amount=field("مبلغ به تومان",2);
+        if(parsed.amountToman!=null)amount.setText(String.valueOf(parsed.amountToman));
+        panel.addView(text("مبلغ (تومان)",13,0xff203b34,true));panel.addView(amount);
+        ArrayList<String> banks=voiceBankNames();ArrayList<String> people=voicePeopleNames();
+        Spinner source=new Spinner(this),destination=new Spinner(this),person=new Spinner(this);
+        fillVoiceSpinner(source,banks,parsed.sourceHint);
+        fillVoiceSpinner(destination,banks,parsed.destinationHint);
+        fillVoiceSpinner(person,people,parsed.personHint);
+        panel.addView(text("حساب مبدأ — در صورت نیاز انتخاب کنید",13,0xff203b34,true));panel.addView(source);
+        panel.addView(text("حساب مقصد — در صورت نیاز انتخاب کنید",13,0xff203b34,true));panel.addView(destination);
+        panel.addView(text("شخص / بستانکار",13,0xff203b34,true));panel.addView(person);
+        LinearLayout addButtons=new LinearLayout(this);addButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button addBank=button("＋ ثبت حساب جدید",()->showQuickVoiceBankForm(command.getText().toString(), ""));
+        Button addPerson=button("＋ ثبت شخص جدید",()->showQuickVoicePersonForm(command.getText().toString(), ""));
+        addButtons.addView(addBank,new LinearLayout.LayoutParams(0,-2,1));addButtons.addView(addPerson,new LinearLayout.LayoutParams(0,-2,1));panel.addView(addButtons);
+        panel.addView(text("پس از انتخاب یا ثبت موارد، دکمه ثبت نهایی عملیات را بزنید. هیچ تراکنشی پیش از تأیید نهایی ثبت نمی‌شود.",12,0xff65776f,false));
         ScrollView sc=new ScrollView(this);sc.addView(panel);
-        AlertDialog dialog=new AlertDialog.Builder(this).setView(sc).setNegativeButton("بستن",null).setNeutralButton("تکرار فرمان",null).setPositiveButton("ثبت اطلاعات جدید",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setView(sc).setNegativeButton("بستن",null).setNeutralButton("ضبط دوباره",null).setPositiveButton("ثبت نهایی عملیات",null).create();
         dialog.setOnShowListener(v->{
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(x->{dialog.dismiss();startVoice();});
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{
-                if(parsed.kind==VoiceCommandParser.Kind.PAY_PERSON && parsed.sourceAccount.state!=VoiceCommandParser.MatchState.MATCHED){
-                    dialog.dismiss();showQuickVoiceBankForm(phrase,parsed.sourceHint);return;
+                String edited=command.getText().toString().trim();
+                VoiceCommandParser.Result current=VoiceCommandParser.parse(edited,voiceBankNames(),voicePeopleNames());
+                Long amountValue;
+                try{amountValue=parseDigits(amount.getText().toString());}catch(Exception ex){alert("مبلغ را به تومان و به‌صورت معتبر وارد کنید.");return;}
+                String src=spinnerValue(source),dst=spinnerValue(destination),who=spinnerValue(person);
+                if(current.kind==VoiceCommandParser.Kind.PAY_PERSON){
+                    if(src.isEmpty()||who.isEmpty()){alert("حساب مبدأ و شخص را از فهرست انتخاب کنید یا با دکمه‌های ثبت جدید بسازید.");return;}
+                    dialog.dismiss();showPayPersonConfirmation(amountValue,src,who);return;
                 }
-                if(parsed.kind==VoiceCommandParser.Kind.DEPOSIT && parsed.destinationAccount.state!=VoiceCommandParser.MatchState.MATCHED){
-                    dialog.dismiss();showQuickVoiceBankForm(phrase,parsed.destinationHint);return;
+                if(current.kind==VoiceCommandParser.Kind.DEPOSIT){
+                    if(dst.isEmpty()){alert("حساب مقصد را انتخاب کنید یا حساب جدید بسازید.");return;}
+                    dialog.dismiss();showDepositSourceDialog(amountValue,dst);return;
                 }
-                if(parsed.kind==VoiceCommandParser.Kind.PAY_PERSON && parsed.person.state!=VoiceCommandParser.MatchState.MATCHED){
-                    dialog.dismiss();showQuickVoicePersonForm(phrase,parsed.personHint);return;
+                if(current.kind==VoiceCommandParser.Kind.TRANSFER){
+                    if(src.isEmpty()||dst.isEmpty()){alert("حساب مبدأ و مقصد انتقال را انتخاب کنید.");return;}
+                    dialog.dismiss();showTransferConfirmation(amountValue,src,dst);return;
                 }
-                if(parsed.kind==VoiceCommandParser.Kind.DEPOSIT && parsed.destinationAccount.state==VoiceCommandParser.MatchState.MATCHED){
-                    dialog.dismiss();showDepositSourceDialog(parsed.amountToman,parsed.destinationAccount.value);return;
-                }
-                if(parsed.kind==VoiceCommandParser.Kind.PAY_PERSON && parsed.sourceAccount.state==VoiceCommandParser.MatchState.MATCHED && parsed.person.state==VoiceCommandParser.MatchState.MATCHED){
-                    dialog.dismiss();showPayPersonConfirmation(parsed.amountToman,parsed.sourceAccount.value,parsed.person.value);return;
-                }
-                alert("برای این فرمان، مورد جدیدی برای ثبت خودکار شناسایی نشد. ابتدا ابهام‌ها باید از طریق فرم مربوطه برطرف شوند.");
+                alert("نوع فرمان هنوز پشتیبانی نمی‌شود یا از متن ویرایش‌شده قابل تشخیص نیست. لطفاً جمله را دقیق‌تر اصلاح کنید.");
             });
         });
         dialog.show();
     }
+    private String voiceKindLabel(VoiceCommandParser.Kind kind){
+        switch(kind){
+            case PAY_PERSON:return "پرداخت به شخص / تسویه بدهی";
+            case DEPOSIT:return "افزایش موجودی حساب";
+            case TRANSFER:return "انتقال بین حساب‌ها";
+            case INCOME:return "درآمد";
+            case EXPENSE:return "هزینه";
+            case RECEIVABLE:return "ثبت طلب";
+            case PAYABLE:return "ثبت بدهی";
+            case SETTLEMENT:return "تسویه";
+            default:return "نامشخص — متن را ویرایش کنید";
+        }
+    }
+    private void fillVoiceSpinner(Spinner spinner,ArrayList<String> values,String suggested){
+        ArrayList<String> options=new ArrayList<>();options.add("— انتخاب کنید —");options.addAll(values);
+        spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options));
+        if(suggested!=null&&!suggested.trim().isEmpty()){
+            for(int i=1;i<options.size();i++)if(VoiceCommandParser.normalize(options.get(i)).equals(VoiceCommandParser.normalize(suggested))){spinner.setSelection(i);break;}
+        }
+    }
+    private String spinnerValue(Spinner spinner){
+        Object selected=spinner.getSelectedItem();String value=selected==null?"":selected.toString();
+        return value.startsWith("—")?"":value;
+    }
+    private void showTransferConfirmation(Long amount,String sourceName,String destinationName){
+        if(amount==null||amount<=0){alert("مبلغ معتبر نیست.");return;}
+        long sourceId=accountIdByName(sourceName,"ASSET"),destinationId=accountIdByName(destinationName,"ASSET");
+        if(sourceId<0||destinationId<0||sourceId==destinationId){alert("حساب‌های مبدأ و مقصد معتبر و متفاوت انتخاب کنید.");return;}
+        new AlertDialog.Builder(this).setTitle("تأیید انتقال")
+            .setMessage("برداشت از: "+sourceName+"\nواریز به: "+destinationName+"\nمبلغ: "+nf.format(amount)+" تومان")
+            .setNegativeButton("بازگشت",null).setPositiveButton("ثبت نهایی",(d,w)->{
+                try{repo.post("TRANSFER",amount,"انتقال صوتی از "+sourceName+" به "+destinationName,destinationId,sourceId,null);showHome();}
+                catch(Exception ex){alert("ثبت انتقال ناموفق بود: "+ex.getMessage());}
+            }).show();
+    }
+
     private long contactIdByName(String name){
         Cursor c=repo.read().rawQuery("SELECT id FROM contacts WHERE name=? COLLATE NOCASE ORDER BY id LIMIT 2",new String[]{name});
         long id=-1;if(c.moveToFirst()){id=c.getLong(0);if(c.moveToNext())id=-2;}c.close();return id;
