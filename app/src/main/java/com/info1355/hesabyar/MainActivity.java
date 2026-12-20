@@ -332,9 +332,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                     String destinationType=isExpense?"EXPENSE":"INCOME";
                     long sourceId=accountIdByName(sourceField.getText().toString(),sourceType);
                     long destinationId=accountIdByName(destinationField.getText().toString(),destinationType);
-                    if(sourceId<0)sourceId=firstAccount(sourceType);
-                    if(destinationId<0)destinationId=firstAccount(destinationType);
-                    if(sourceId<0||destinationId<0)throw new Exception("حساب مبدأ یا مقصد معتبر پیدا نشد.");
+                    if(sourceId<0)throw new Exception("حساب مبدأ انتخاب‌شده پیدا نشد؛ نام حساب را دقیق بررسی کنید.");
+                    if(destinationId<0)throw new Exception("حساب مقصد انتخاب‌شده پیدا نشد؛ نام حساب را دقیق بررسی کنید.");
                     repo.post(isExpense?"EXPENSE":"INCOME",value,desc,
                             isExpense?destinationId:sourceId,
                             isExpense?sourceId:destinationId,null);
