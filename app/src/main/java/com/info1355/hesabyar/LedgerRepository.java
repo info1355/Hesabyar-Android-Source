@@ -74,6 +74,37 @@ public final class LedgerRepository {
         }finally{d.endTransaction();}
     }
 
+    public long contactAccountId(long contactId,String role){
+        Cursor c=read().rawQuery("SELECT account_id FROM contact_accounts WHERE contact_id=? AND role=?",
+                new String[]{String.valueOf(contactId),role});
+        long id=c.moveToFirst()?c.getLong(0):-1;c.close();return id;
+    }
+
+    public long postPayableSettlement(long amount,String description,long payableAccountId,long bankAccountId,Long contactId){
+        if(amount<=0)throw new IllegalArgumentException("مبلغ باید بیشتر از صفر باشد");
+        if(payableAccountId==bankAccountId)throw new IllegalArgumentException("حساب‌ها نمی‌توانند یکسان باشند");
+        SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
+        try{
+            String payableType=scalar(d,"SELECT type FROM accounts WHERE id=?",payableAccountId);
+            String bankType=scalar(d,"SELECT type FROM accounts WHERE id=?",bankAccountId);
+            if(!"LIABILITY".equals(payableType)||!"ASSET".equals(bankType))
+                throw new IllegalArgumentException("برای تسویه بستانکار، حساب بدهی شخص و حساب بانکی معتبر لازم است");
+            long outstanding=balance(payableAccountId);
+            if(outstanding<amount)
+                throw new IllegalArgumentException("مبلغ پرداختی از مانده بدهی ثبت‌شده به این شخص بیشتر است. مانده فعلی: "+outstanding+" تومان");
+            ContentValues e=new ContentValues();
+            e.put("entry_date",System.currentTimeMillis());
+            e.put("description",description==null?"تسویه بدهی":description.trim());
+            // TRANSFER is the existing allowed journal kind; lines correctly debit liability and credit asset.
+            e.put("kind","TRANSFER");e.put("created_at",System.currentTimeMillis());
+            if(contactId!=null)e.put("contact_id",contactId);
+            long id=d.insertOrThrow("journal_entries",null,e);
+            line(d,id,payableAccountId,amount,0);
+            line(d,id,bankAccountId,0,amount);
+            d.setTransactionSuccessful();return id;
+        }finally{d.endTransaction();}
+    }
+
     public void deleteEntry(long entryId){
         SQLiteDatabase d=helper.getWritableDatabase();d.beginTransaction();
         try{
